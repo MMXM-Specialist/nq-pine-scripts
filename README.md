@@ -1,6 +1,6 @@
 # TradingView Pine scripts for NQ / MNQ
 
-Four free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
+Five free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
 
 ## How to use one
 1. Click the script, then the copy button.
@@ -13,6 +13,7 @@ Each script has its own short guide. Click to read it here.
 - [Valid BOS + Sweep + IFVG](<How to use - Valid BOS + Sweep + IFVG.md>)
 - [Q1-Q4 + Macro](<How to use - Q1-Q4 + Macro.md>)
 - [First Presented FVG](<How to use - First Presented FVG.md>)
+- [ICT SMT Divergence](<How to use - ICT SMT Divergence.md>)
 
 ## The scripts
 
@@ -27,6 +28,9 @@ Breaks of structure, valid pullbacks and protective levels, liquidity sweeps wit
 
 ### Time-Based Range - 3 Entry Models + SD
 Marks the high and low of three one-hour windows (1:12-2:12 AM, 8:12-9:12 AM and 6:12-7:12 PM New York), then one measurement from the range at a time, and three entry models. Made for a 5-minute chart.
+
+### ICT SMT Divergence (NQ vs ES)
+Marks where only one of NQ and ES takes the previous high or low, by swings and by 90-minute and 22.5-minute cycles. Use it on a chart of 5 minutes or lower.
 
 ## Credits and licenses
 The time-based ranges and the three entry models in the Time-Based Range script come from **Rauf**. Thank you, Rauf.

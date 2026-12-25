@@ -1,0 +1,542 @@
+//@version=6
+// =============================================================================
+//  ICT SMT DIVERGENCE (NQ vs ES)
+//
+//  SMT = two markets that normally move together, and only ONE of them takes the
+//  previous high or low. If both take it, or neither does, there is no SMT.
+//
+//  Swing SMT: compares the last two swing highs or swing lows.
+//  Cycle SMT: compares each 90-minute and 22.5-minute block of time with the one
+//  before it. When both agree, it is marked as a STACK.
+//
+//  SMT is a confirmation tool. Use it at a level you already care about.
+//  Study and annotation tool. Not a trade signal and not financial advice.
+// =============================================================================
+indicator("ICT SMT Divergence (NQ vs ES)", shorttitle = "ICT SMT", overlay = true,
+     max_lines_count = 500, max_labels_count = 500, max_boxes_count = 100)
+
+// ───────────────────────────── Pair
+gP = "Pair"
+pairMode = input.string("Auto (NQ↔ES)", "Comparison symbol", options = ["Auto (NQ↔ES)", "Manual"], group = gP,
+     tooltip = "Auto: on an NQ/MNQ chart it compares against ES, and on an ES/MES chart against NQ. Anything else falls back to the manual symbol.")
+pairMan  = input.symbol("CME_MINI:ES1!", "Manual symbol", group = gP)
+corrMode = input.string("Correlated", "Correlation", options = ["Correlated", "Inverse"], group = gP,
+     tooltip = "Correlated (NQ vs ES): both should make the same swing. Inverse (e.g. DXY vs a pair): the chart's high is compared against the pair's LOW, because they should mirror each other.")
+
+f_autoPair() =>
+    string t = str.upper(syminfo.ticker)
+    bool isNQ = str.contains(t, "NQ")
+    bool isES = str.contains(t, "ES")
+    isNQ ? "CME_MINI:ES1!" : isES ? "CME_MINI:NQ1!" : pairMan
+string pairSym = pairMode == "Auto (NQ↔ES)" ? f_autoPair() : pairMan
+
+// ───────────────────────────── Detection
+gD = "Detection"
+pivLen   = input.int(5, "Swing length (bars each side)", minval = 1, maxval = 50, group = gD,
+     tooltip = "A swing is confirmed this many bars after it prints. Larger = fewer, more meaningful swings.")
+maxLook  = input.int(60, "Max bars between the two swings", minval = 5, maxval = 500, group = gD,
+     tooltip = "The two swing points being compared must be within this many bars of each other. Stops the script pairing a swing with something from hours ago.")
+minPts   = input.float(0.0, "Ignore swings closer than X points apart", minval = 0, group = gD,
+     tooltip = "Two swings at virtually the same price are not a real higher high / lower low. 0 = off.")
+showBull = input.bool(true, "Bullish SMT (at swing lows)", group = gD)
+showBear = input.bool(true, "Bearish SMT (at swing highs)", group = gD)
+
+// ───────────────────────────── Time gate
+gG = "Time gate — when to look for SMT"
+gateMode = input.string("Kill zones only", "Only flag an SMT…", options = ["Everywhere", "Kill zones only", "Inside a session"], group = gG,
+     tooltip = "SMT is a confirmation tool. This gate limits it to the times you choose, so it does not mark every small divergence all day.")
+gateSess = input.session("1330-1600", "Session (New York)", group = gG, tooltip = "Used when the gate is set to \"Inside a session\".")
+kzLon    = input.bool(true,  "London 02:00–05:00", group = gG)
+kzNY     = input.bool(true,  "NY 07:00–10:00", group = gG)
+kzPM     = input.bool(true,  "PM 13:30–16:00", group = gG)
+maxPerDay = input.int(0, "Max NEW swing SMTs per day (0 = no cap)", minval = 0, maxval = 20, group = gG,
+     tooltip = "A DETECTION cap, not a display count: once this many swing SMTs have formed today the script stops looking for more until tomorrow. It does not touch the cycle SMTs. To control how many of each type stay visible, use the \"Historical … to show\" counts in the line groups.")
+
+// ───────────────────────────── Swing SMT — line
+gSL = "Swing SMT — line"
+cBull    = input.color(color.new(color.aqua, 0), "Bullish SMT color", group = gSL)
+cBear    = input.color(color.new(color.fuchsia, 0), "Bearish SMT color", group = gSL)
+lnOpac   = input.int(100, "Opacity %", minval = 0, maxval = 100, group = gSL)
+lnW      = input.int(2, "Thickness", minval = 1, maxval = 5, group = gSL)
+lnStyle  = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = gSL)
+lnPrcLbl = input.bool(false, "Show price label", group = gSL,
+     tooltip = "Prints the price of the swing extreme the divergence formed at, at the right end of the line.")
+fadeOld  = input.bool(true, "Fade an SMT once price trades through its extreme", group = gSL,
+     tooltip = "Once price takes out the swing the divergence formed at, the SMT has been resolved. It stays on the chart, faded, as history.")
+fadeOpac = input.int(30, "Faded opacity %", minval = 0, maxval = 100, group = gSL)
+keepN    = input.int(6, "Historical swing SMTs to show", minval = 1, maxval = 100, group = gSL,
+     tooltip = "How many past swing SMTs stay drawn on the chart. The oldest is deleted as a new one forms.")
+
+// ───────────────────────────── Swing SMT — text
+gST = "Swing SMT — text"
+showLbl   = input.bool(true, "Labels", group = gST)
+lblTxt    = input.string("SMT + direction", "Label text", options = ["SMT only", "SMT + direction", "Full (direction + which symbol diverged)"], group = gST)
+lblColMat = input.bool(true, "Match line color", group = gST)
+lblCol    = input.color(color.gray, "Text color (if not matching)", group = gST)
+lblOpac   = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gST)
+lblSzIn   = input.string("14", "Text size", options = ["10", "12", "14", "18", "24"], group = gST)
+lblFont   = input.string("Default", "Font", options = ["Default", "Monospace"], group = gST)
+lblVAl    = input.string("Auto", "Vertical align", options = ["Auto", "Top", "Middle", "Bottom"], group = gST,
+     tooltip = "Auto = above a swing high, below a swing low (how it has always drawn).")
+lblHAl    = input.string("Right", "Horizontal align", options = ["Left", "Center", "Right"], group = gST,
+     tooltip = "Which end of the SMT line the text anchors to. Right = the newer swing, how it has always drawn.")
+showPair  = input.bool(false, "Plot the pair's swing levels too", group = gST, tooltip = "Draws a faint marker at the comparison symbol's matching swing, so you can see what diverged.")
+
+// ───────────────────────────── Cycle SMT — line
+gCL = "Cycle SMT — line"
+c90Col    = input.color(color.new(color.orange, 0), "90m SMT color", group = gCL)
+c225Col   = input.color(color.new(color.yellow, 0), "22.5m SMT color", group = gCL)
+cStack    = input.color(color.new(color.red, 0), "Stacked (high probability) color", group = gCL)
+cycOpac   = input.int(100, "Opacity %", minval = 0, maxval = 100, group = gCL)
+cycW      = input.int(2, "Thickness", minval = 1, maxval = 5, group = gCL)
+cycStyle  = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = gCL)
+stackBump = input.int(1, "Extra thickness when stacked", minval = 0, maxval = 4, group = gCL)
+cycPrcLbl = input.bool(false, "Show price label", group = gCL)
+stackBg   = input.bool(true, "Tint the background on a stack", group = gCL)
+keep90    = input.int(2, "Historical 90m SMTs to show", minval = 1, maxval = 100, group = gCL,
+     tooltip = "How many past 90-minute (external) cycle SMTs stay drawn. The oldest is deleted as a new one forms.")
+keep25    = input.int(3, "Historical 22.5m SMTs to show", minval = 1, maxval = 100, group = gCL,
+     tooltip = "How many past 22.5-minute (internal) cycle SMTs stay drawn. Stacked ones are NOT counted here — they have their own count below.")
+keepStk   = input.int(1, "Historical stacked SMTs to show", minval = 1, maxval = 100, group = gCL,
+     tooltip = "A stack (90m external + 22.5m internal agreeing) is kept in its own bucket, so setting this to 1 leaves exactly one stack on the chart no matter how many plain 22.5m SMTs are showing.")
+
+// ───────────────────────────── Cycle SMT — text
+gCT = "Cycle SMT — text"
+cycColMat = input.bool(true, "Match line color", group = gCT)
+cycCol    = input.color(color.gray, "Text color (if not matching)", group = gCT)
+cycTOpac  = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gCT)
+cycSzIn   = input.string("14", "Text size", options = ["10", "12", "14", "18", "24"], group = gCT)
+cycStkSz  = input.string("18", "Stacked text size", options = ["10", "12", "14", "18", "24"], group = gCT)
+cycFont   = input.string("Default", "Font", options = ["Default", "Monospace"], group = gCT)
+cycVAl    = input.string("Auto", "Vertical align", options = ["Auto", "Top", "Middle", "Bottom"], group = gCT)
+cycHAl    = input.string("Right", "Horizontal align", options = ["Left", "Center", "Right"], group = gCT)
+
+// ───────────────────────────── Text placement
+gO = "Text placement"
+lblOffTicks = input.int(8, "Top/Bottom offset (ticks)", minval = 0, group = gO)
+lblOffBars  = input.int(1, "Horizontal nudge (bars)", minval = 0, group = gO)
+
+// ───────────────────────────── Alerts
+gA = "Alerts"
+slackFmt = input.bool(false, "Format alert as Slack webhook JSON", group = gA,
+     tooltip = "For sending alerts to a Slack webhook.")
+
+// ───────────────────────────── Mappers
+f_sz(string x) =>
+    x == "10" ? size.tiny : x == "12" ? size.small : x == "18" ? size.large : x == "24" ? size.huge : size.normal
+
+f_font(string x) =>
+    x == "Monospace" ? font.family_monospace : font.family_default
+
+f_halign(string x) =>
+    x == "Left" ? text.align_left : x == "Center" ? text.align_center : text.align_right
+
+f_style(string x) =>
+    x == "Solid" ? line.style_solid : x == "Dashed" ? line.style_dashed : line.style_dotted
+
+op(color c, int pct) =>
+    color.new(c, 100 - pct)
+
+lblSz    = f_sz(lblSzIn)
+cycSz    = f_sz(cycSzIn)
+cycStkSzV = f_sz(cycStkSz)
+lineSt   = f_style(lnStyle)
+cycSt    = f_style(cycStyle)
+offPx    = lblOffTicks * syminfo.mintick
+
+int cycLblMult = cycPrcLbl ? 2 : 1
+int auxLblMult = math.max(1, (lnPrcLbl ? 1 : 0) + (showPair ? 1 : 0))
+
+f_xAnchor(string ha, int bLeft, int bRight) =>
+    ha == "Left" ? bLeft + lblOffBars : ha == "Center" ? int(math.avg(bLeft, bRight)) : bRight - lblOffBars
+
+f_yAnchor(string va, float lvl, bool atHigh) =>
+    va == "Top" ? lvl + offPx : va == "Bottom" ? lvl - offPx : va == "Middle" ? lvl : (atHigh ? lvl + offPx : lvl - offPx)
+
+// ───────────────────────────── Pair data
+[pH, pL] = request.security(pairSym, timeframe.period, [high, low],
+     lookahead = barmerge.lookahead_off, ignore_invalid_symbol = true)
+bool pairOK = not na(pH) and not na(pL)
+
+float pHiCmp = corrMode == "Inverse" ? -pL : pH
+float pLoCmp = corrMode == "Inverse" ? -pH : pL
+
+// ───────────────────────────── Gate
+f_inWin(string sess) => not na(time(timeframe.period, sess, "America/New_York"))
+bool inKZ = (kzLon and f_inWin("0200-0500")) or (kzNY and f_inWin("0700-1000")) or (kzPM and f_inWin("1330-1600"))
+bool gateOK = gateMode == "Everywhere" ? true : gateMode == "Kill zones only" ? inKZ : f_inWin(gateSess)
+
+var int dayCount = 0
+if ta.change(time("D")) != 0
+    dayCount := 0
+bool capOK = maxPerDay == 0 or dayCount < maxPerDay
+
+// ───────────────────────────── Swing store
+var array<float> phV = array.new<float>()   // chart pivot high
+var array<float> phP = array.new<float>()   // pair value at that bar
+var array<int>   phB = array.new<int>()
+var array<float> plV = array.new<float>()
+var array<float> plP = array.new<float>()
+var array<int>   plB = array.new<int>()
+
+float ph = ta.pivothigh(pivLen, pivLen)
+float pl = ta.pivotlow(pivLen, pivLen)
+
+// ───────────────────────────── SMT store (for fading / housekeeping)
+var array<line>  smtLn = array.new<line>()
+var array<label> smtLb = array.new<label>()
+var array<float> smtLv = array.new<float>()   // the extreme the SMT formed at
+var array<bool>  smtUp = array.new<bool>()    // true = bullish (at a low)
+var array<bool>  smtDone = array.new<bool>()
+var array<label> auxLb   = array.new<label>()   // swing price-label / pair markers
+
+var array<line>  ln90 = array.new<line>()
+var array<label> lb90 = array.new<label>()
+var array<line>  ln25 = array.new<line>()
+var array<label> lb25 = array.new<label>()
+var array<line>  lnStk = array.new<line>()
+var array<label> lbStk = array.new<label>()
+
+f_trimLn(array<line> arr, int cap) =>
+    if array.size(arr) > cap
+        line.delete(array.shift(arr))
+
+f_trimLb(array<label> arr, int cap) =>
+    if array.size(arr) > cap
+        label.delete(array.shift(arr))
+
+bool firedBull = false
+bool firedBear = false
+string lastTxt = ""
+
+f_push(line ln, label lb, float lvl, bool bull) =>
+    array.push(smtLn, ln)
+    array.push(smtLb, lb)
+    array.push(smtLv, lvl)
+    array.push(smtUp, bull)
+    array.push(smtDone, false)
+    if array.size(smtLn) > keepN
+        line.delete(array.shift(smtLn))
+        label.delete(array.shift(smtLb))
+        array.shift(smtLv)
+        array.shift(smtUp)
+        array.shift(smtDone)
+
+f_txt(bool bull, bool chartTook) =>
+    string dir = bull ? "SMT ↑" : "SMT ↓"
+    string who = chartTook ? syminfo.ticker + " took it, pair did not" : "pair took it, " + syminfo.ticker + " did not"
+    lblTxt == "SMT only" ? "SMT" : lblTxt == "SMT + direction" ? dir : dir + " · " + who
+
+// ───────────────────────────── Bearish SMT — at swing highs
+if showBear and not na(ph) and pairOK
+    int b = bar_index - pivLen
+    float v = high[pivLen]
+    float pv = pHiCmp[pivLen]
+    if array.size(phV) > 0
+        float prevV = array.get(phV, array.size(phV) - 1)
+        float prevP = array.get(phP, array.size(phP) - 1)
+        int   prevB = array.get(phB, array.size(phB) - 1)
+        bool near = b - prevB <= maxLook
+        bool sep  = minPts == 0 or math.abs(v - prevV) >= minPts
+        bool chartHH = v > prevV
+        bool pairHH  = pv > prevP
+        if near and sep and gateOK and capOK and (chartHH != pairHH)
+            line ln = line.new(prevB, prevV, b, v, color = op(cBear, lnOpac), width = lnW, style = lineSt, xloc = xloc.bar_index)
+            label lb = showLbl ? label.new(f_xAnchor(lblHAl, prevB, b), f_yAnchor(lblVAl, v, true), f_txt(false, chartHH), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(lblColMat ? cBear : lblCol, lblOpac), textalign = f_halign(lblHAl), size = lblSz, text_font_family = f_font(lblFont)) : label(na)
+            f_push(ln, lb, v, false)
+            if lnPrcLbl
+                array.push(auxLb, label.new(b + lblOffBars, v, str.tostring(v, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cBear, lnOpac), textalign = text.align_left, size = lblSz, text_font_family = f_font(lblFont)))
+                f_trimLb(auxLb, keepN * auxLblMult)
+            if showPair
+                array.push(auxLb, label.new(b, f_yAnchor(lblVAl, v, true), "pair", xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(color.gray, 80), textalign = f_halign(lblHAl), size = size.tiny, text_font_family = f_font(lblFont)))
+                f_trimLb(auxLb, keepN * auxLblMult)
+            dayCount += 1
+            firedBear := true
+            lastTxt := (chartHH ? syminfo.ticker : "pair") + " made the higher high, the other did not"
+    array.push(phV, v)
+    array.push(phP, pv)
+    array.push(phB, b)
+    if array.size(phV) > 50
+        array.shift(phV)
+        array.shift(phP)
+        array.shift(phB)
+
+// ───────────────────────────── Bullish SMT — at swing lows
+if showBull and not na(pl) and pairOK
+    int b = bar_index - pivLen
+    float v = low[pivLen]
+    float pv = pLoCmp[pivLen]
+    if array.size(plV) > 0
+        float prevV = array.get(plV, array.size(plV) - 1)
+        float prevP = array.get(plP, array.size(plP) - 1)
+        int   prevB = array.get(plB, array.size(plB) - 1)
+        bool near = b - prevB <= maxLook
+        bool sep  = minPts == 0 or math.abs(v - prevV) >= minPts
+        bool chartLL = v < prevV
+        bool pairLL  = pv < prevP
+        if near and sep and gateOK and capOK and (chartLL != pairLL)
+            line ln = line.new(prevB, prevV, b, v, color = op(cBull, lnOpac), width = lnW, style = lineSt, xloc = xloc.bar_index)
+            label lb = showLbl ? label.new(f_xAnchor(lblHAl, prevB, b), f_yAnchor(lblVAl, v, false), f_txt(true, chartLL), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(lblColMat ? cBull : lblCol, lblOpac), textalign = f_halign(lblHAl), size = lblSz, text_font_family = f_font(lblFont)) : label(na)
+            f_push(ln, lb, v, true)
+            if lnPrcLbl
+                array.push(auxLb, label.new(b + lblOffBars, v, str.tostring(v, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cBull, lnOpac), textalign = text.align_left, size = lblSz, text_font_family = f_font(lblFont)))
+                f_trimLb(auxLb, keepN * auxLblMult)
+            if showPair
+                array.push(auxLb, label.new(b, f_yAnchor(lblVAl, v, false), "pair", xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(color.gray, 80), textalign = f_halign(lblHAl), size = size.tiny, text_font_family = f_font(lblFont)))
+                f_trimLb(auxLb, keepN * auxLblMult)
+            dayCount += 1
+            firedBull := true
+            lastTxt := (chartLL ? syminfo.ticker : "pair") + " made the lower low, the other did not"
+    array.push(plV, v)
+    array.push(plP, pv)
+    array.push(plB, b)
+    if array.size(plV) > 50
+        array.shift(plV)
+        array.shift(plP)
+        array.shift(plB)
+
+// ───────────────────────────── Resolve: price trades through the SMT's extreme
+if fadeOld and array.size(smtLv) > 0
+    for [i, lv] in smtLv
+        if not array.get(smtDone, i)
+            bool bull = array.get(smtUp, i)
+            bool gone = bull ? close < lv : close > lv
+            if gone
+                line.set_color(array.get(smtLn, i), op(bull ? cBull : cBear, fadeOpac))
+                label lb = array.get(smtLb, i)
+                if not na(lb)
+                    label.set_textcolor(lb, op(bull ? cBull : cBear, fadeOpac))
+                    label.set_color(lb, color(na))
+                array.set(smtDone, i, true)
+
+// ───────────────────────────── Alerts
+f_alert(string body) =>
+    slackFmt ? '{"text":"' + body + '"}' : body
+
+if firedBull
+    alert(f_alert("ICT SMT ↑ bullish — " + syminfo.ticker + " vs " + pairSym + " — " + lastTxt + " — " + str.tostring(close, format.mintick)), alert.freq_once_per_bar_close)
+if firedBear
+    alert(f_alert("ICT SMT ↓ bearish — " + syminfo.ticker + " vs " + pairSym + " — " + lastTxt + " — " + str.tostring(close, format.mintick)), alert.freq_once_per_bar_close)
+
+alertcondition(firedBull, "SMT bullish", "ICT SMT bullish divergence")
+alertcondition(firedBear, "SMT bearish", "ICT SMT bearish divergence")
+
+// ───────────────────────────── Status
+var table tb = table.new(position.bottom_right, 1, 2, border_width = 1)
+if barstate.islast
+    table.cell(tb, 0, 0, "SMT: " + syminfo.ticker + " vs " + (pairOK ? pairSym : "PAIR NOT LOADED"),
+         text_color = pairOK ? color.new(color.gray, 20) : color.red, text_size = size.tiny,
+         bgcolor = color.new(color.black, 80))
+    table.cell(tb, 0, 1, corrMode + " · gate: " + gateMode + (maxPerDay > 0 ? " · " + str.tostring(dayCount) + "/" + str.tostring(maxPerDay) + " today" : ""),
+         text_color = color.new(color.gray, 30), text_size = size.tiny, bgcolor = color.new(color.black, 80))
+
+// ═════════════════════════════ CYCLE SMT — quarterly theory (90m external · 22.5m internal)
+gC = "Cycle SMT (90m / 22.5m)"
+useCyc    = input.bool(true, "Enable cycle SMT", group = gC)
+anchorH   = input.int(18, "Cycle anchor hour (New York)", minval = 0, maxval = 23, group = gC, tooltip = "18 = the 6 PM futures open. Every 90m and 22.5m cycle is counted from here.")
+use90     = input.bool(true, "90m — external cycle", group = gC)
+use225    = input.bool(true, "22.5m — internal cycle", group = gC)
+stackOnly = input.bool(false, "Only alert when BOTH agree (external + internal)", group = gC, tooltip = "On: the 90m and 22.5m SMTs still draw, but only the stacked case raises an alert.")
+stackBars = input.int(18, "Internal must follow external within N bars", minval = 1, maxval = 200, group = gC)
+
+int   nyH = hour(time, "America/New_York")
+int   nyM = minute(time, "America/New_York")
+float minsOfDay = nyH * 60 + nyM
+float minsSince = minsOfDay - anchorH * 60
+minsSince := minsSince < 0 ? minsSince + 1440 : minsSince
+int idx90  = int(math.floor(minsSince / 90.0))
+int idx225 = int(math.floor(minsSince / 22.5))
+
+var int   i90 = na
+var float a90CH = na, var float a90CL = na, var float a90PH = na, var float a90PL = na
+var int   a90CHb = na, var int a90CLb = na
+var float b90CH = na, var float b90CL = na, var float b90PH = na, var float b90PL = na
+var int   b90CHb = na, var int b90CLb = na
+var bool  f90Bear = false, var bool f90Bull = false
+
+bool roll90 = na(i90) or idx90 != i90
+if roll90
+    b90CH := a90CH
+    b90CL := a90CL
+    b90PH := a90PH
+    b90PL := a90PL
+    b90CHb := a90CHb
+    b90CLb := a90CLb
+    a90CH := high
+    a90CL := low
+    a90PH := pHiCmp
+    a90PL := pLoCmp
+    a90CHb := bar_index
+    a90CLb := bar_index
+    f90Bear := false
+    f90Bull := false
+    i90 := idx90
+else
+    if high > a90CH
+        a90CH := high
+        a90CHb := bar_index
+    if low < a90CL
+        a90CL := low
+        a90CLb := bar_index
+    a90PH := math.max(a90PH, pHiCmp)
+    a90PL := math.min(a90PL, pLoCmp)
+
+var int   i225 = na
+var float a25CH = na, var float a25CL = na, var float a25PH = na, var float a25PL = na
+var int   a25CHb = na, var int a25CLb = na
+var float b25CH = na, var float b25CL = na, var float b25PH = na, var float b25PL = na
+var int   b25CHb = na, var int b25CLb = na
+var bool  f25Bear = false, var bool f25Bull = false
+
+bool roll25 = na(i225) or idx225 != i225
+if roll25
+    b25CH := a25CH
+    b25CL := a25CL
+    b25PH := a25PH
+    b25PL := a25PL
+    b25CHb := a25CHb
+    b25CLb := a25CLb
+    a25CH := high
+    a25CL := low
+    a25PH := pHiCmp
+    a25PL := pLoCmp
+    a25CHb := bar_index
+    a25CLb := bar_index
+    f25Bear := false
+    f25Bull := false
+    i225 := idx225
+else
+    if high > a25CH
+        a25CH := high
+        a25CHb := bar_index
+    if low < a25CL
+        a25CL := low
+        a25CLb := bar_index
+    a25PH := math.max(a25PH, pHiCmp)
+    a25PL := math.min(a25PL, pLoCmp)
+
+var bool  live90Bear = false
+var bool  live90Bull = false
+var float lvl90 = na
+var int   bar90 = na
+
+bool cycOK = useCyc and pairOK and gateOK
+
+bool new90Bear = false
+bool new90Bull = false
+if cycOK and use90 and not na(b90CH) and not na(b90PH)
+    if not f90Bear and ((a90CH > b90CH) != (a90PH > b90PH))
+        f90Bear := true
+        new90Bear := true
+    if not f90Bull and ((a90CL < b90CL) != (a90PL < b90PL))
+        f90Bull := true
+        new90Bull := true
+
+if new90Bear
+    live90Bear := true
+    live90Bull := false
+    lvl90 := a90CH
+    bar90 := bar_index
+    array.push(ln90, line.new(b90CHb, b90CH, a90CHb, a90CH, color = op(c90Col, cycOpac), width = cycW, style = cycSt, xloc = xloc.bar_index))
+    f_trimLn(ln90, keep90)
+    array.push(lb90, label.new(f_xAnchor(cycHAl, b90CHb, a90CHb), f_yAnchor(cycVAl, a90CH, true), "SMT 90m ↓", xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cycColMat ? c90Col : cycCol, cycTOpac), textalign = f_halign(cycHAl), size = cycSz, text_font_family = f_font(cycFont)))
+    f_trimLb(lb90, keep90 * cycLblMult)
+    if cycPrcLbl
+        array.push(lb90, label.new(a90CHb + lblOffBars, a90CH, str.tostring(a90CH, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(c90Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont)))
+        f_trimLb(lb90, keep90 * cycLblMult)
+if new90Bull
+    live90Bull := true
+    live90Bear := false
+    lvl90 := a90CL
+    bar90 := bar_index
+    array.push(ln90, line.new(b90CLb, b90CL, a90CLb, a90CL, color = op(c90Col, cycOpac), width = cycW, style = cycSt, xloc = xloc.bar_index))
+    f_trimLn(ln90, keep90)
+    array.push(lb90, label.new(f_xAnchor(cycHAl, b90CLb, a90CLb), f_yAnchor(cycVAl, a90CL, false), "SMT 90m ↑", xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cycColMat ? c90Col : cycCol, cycTOpac), textalign = f_halign(cycHAl), size = cycSz, text_font_family = f_font(cycFont)))
+    f_trimLb(lb90, keep90 * cycLblMult)
+    if cycPrcLbl
+        array.push(lb90, label.new(a90CLb + lblOffBars, a90CL, str.tostring(a90CL, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(c90Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont)))
+        f_trimLb(lb90, keep90 * cycLblMult)
+
+if live90Bear and close > lvl90
+    live90Bear := false
+if live90Bull and close < lvl90
+    live90Bull := false
+
+bool new25Bear = false
+bool new25Bull = false
+if cycOK and use225 and not na(b25CH) and not na(b25PH)
+    if not f25Bear and ((a25CH > b25CH) != (a25PH > b25PH))
+        f25Bear := true
+        new25Bear := true
+    if not f25Bull and ((a25CL < b25CL) != (a25PL < b25PL))
+        f25Bull := true
+        new25Bull := true
+
+bool stackBear = new25Bear and live90Bear and not na(bar90) and bar_index - bar90 <= stackBars
+bool stackBull = new25Bull and live90Bull and not na(bar90) and bar_index - bar90 <= stackBars
+
+if new25Bear
+    line  l25b = line.new(b25CHb, b25CH, a25CHb, a25CH, color = op(stackBear ? cStack : c225Col, cycOpac), width = stackBear ? cycW + stackBump : cycW, style = cycSt, xloc = xloc.bar_index)
+    label t25b = label.new(f_xAnchor(cycHAl, b25CHb, a25CHb), f_yAnchor(cycVAl, a25CH, true), stackBear ? "SMT STACK ↓\n90m external + 22.5m internal" : "SMT 22.5m ↓",
+         xloc = xloc.bar_index, style = label.style_none, color = color(na),
+         textcolor = op(cycColMat ? (stackBear ? cStack : c225Col) : cycCol, cycTOpac),
+         textalign = f_halign(cycHAl), size = stackBear ? cycStkSzV : cycSz, text_font_family = f_font(cycFont))
+    label p25b = na
+    if cycPrcLbl
+        p25b := label.new(a25CHb + lblOffBars, a25CH, str.tostring(a25CH, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(stackBear ? cStack : c225Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont))
+    if stackBear
+        array.push(lnStk, l25b)
+        array.push(lbStk, t25b)
+        if not na(p25b)
+            array.push(lbStk, p25b)
+        f_trimLn(lnStk, keepStk)
+        f_trimLb(lbStk, keepStk * cycLblMult)
+    else
+        array.push(ln25, l25b)
+        array.push(lb25, t25b)
+        if not na(p25b)
+            array.push(lb25, p25b)
+        f_trimLn(ln25, keep25)
+        f_trimLb(lb25, keep25 * cycLblMult)
+if new25Bull
+    line  l25u = line.new(b25CLb, b25CL, a25CLb, a25CL, color = op(stackBull ? cStack : c225Col, cycOpac), width = stackBull ? cycW + stackBump : cycW, style = cycSt, xloc = xloc.bar_index)
+    label t25u = label.new(f_xAnchor(cycHAl, b25CLb, a25CLb), f_yAnchor(cycVAl, a25CL, false), stackBull ? "SMT STACK ↑\n90m external + 22.5m internal" : "SMT 22.5m ↑",
+         xloc = xloc.bar_index, style = label.style_none, color = color(na),
+         textcolor = op(cycColMat ? (stackBull ? cStack : c225Col) : cycCol, cycTOpac),
+         textalign = f_halign(cycHAl), size = stackBull ? cycStkSzV : cycSz, text_font_family = f_font(cycFont))
+    label p25u = na
+    if cycPrcLbl
+        p25u := label.new(a25CLb + lblOffBars, a25CL, str.tostring(a25CL, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(stackBull ? cStack : c225Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont))
+    if stackBull
+        array.push(lnStk, l25u)
+        array.push(lbStk, t25u)
+        if not na(p25u)
+            array.push(lbStk, p25u)
+        f_trimLn(lnStk, keepStk)
+        f_trimLb(lbStk, keepStk * cycLblMult)
+    else
+        array.push(ln25, l25u)
+        array.push(lb25, t25u)
+        if not na(p25u)
+            array.push(lb25, p25u)
+        f_trimLn(ln25, keep25)
+        f_trimLb(lb25, keep25 * cycLblMult)
+
+bgcolor(stackBg ? (stackBear ? color.new(cStack, 88) : stackBull ? color.new(cStack, 88) : na) : na)
+
+if stackBear
+    alert(f_alert("ICT SMT STACK ↓ HIGH PROBABILITY — 90m external + 22.5m internal both bearish — " + syminfo.ticker + " vs " + pairSym + " — " + str.tostring(close, format.mintick)), alert.freq_once_per_bar_close)
+if stackBull
+    alert(f_alert("ICT SMT STACK ↑ HIGH PROBABILITY — 90m external + 22.5m internal both bullish — " + syminfo.ticker + " vs " + pairSym + " — " + str.tostring(close, format.mintick)), alert.freq_once_per_bar_close)
+if not stackOnly
+    if new90Bear
+        alert(f_alert("ICT SMT 90m ↓ (external) — " + syminfo.ticker + " vs " + pairSym), alert.freq_once_per_bar_close)
+    if new90Bull
+        alert(f_alert("ICT SMT 90m ↑ (external) — " + syminfo.ticker + " vs " + pairSym), alert.freq_once_per_bar_close)
+    if new25Bear and not stackBear
+        alert(f_alert("ICT SMT 22.5m ↓ (internal) — " + syminfo.ticker + " vs " + pairSym), alert.freq_once_per_bar_close)
+    if new25Bull and not stackBull
+        alert(f_alert("ICT SMT 22.5m ↑ (internal) — " + syminfo.ticker + " vs " + pairSym), alert.freq_once_per_bar_close)
+
+alertcondition(stackBear, "SMT STACK bearish", "90m external + 22.5m internal, both bearish")
+alertcondition(stackBull, "SMT STACK bullish", "90m external + 22.5m internal, both bullish")
