@@ -1,0 +1,822 @@
+//@version=6
+// =============================================================================
+//  TIME-BASED RANGE - 3 ENTRY MODELS + SD
+//
+//  Marks the high and low of three one-hour windows, New York time:
+//      London 1:12-2:12 AM, New York 8:12-9:12 AM, Asia 6:12-7:12 PM
+//  then one measurement from the range (1-2-3 SD, 0.5 step SD, or the
+//  algorithmic level) and three entry models after one side of the range is taken.
+//
+//  CREDIT: thank you to Rauf. The time-based ranges and the three entry models
+//  come from his strategy.
+//
+//  Study and annotation tool. Not a trade signal and not financial advice.
+// =============================================================================
+indicator("Time-Based Range - 3 Entry Models + SD", "TBR 3EM", overlay = true,
+     max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
+
+// ----------------------------------------------------------------- GROUPS ---
+G_R  = "1 - Time-based ranges"
+G_SD = "2 - MEASUREMENT: pick one at a time"
+G_M  = "3 - Entry models"
+G_T  = "4 - Targets and stops"
+G_LN = "5 - Lines"
+G_BX = "6 - Entry zone boxes"
+G_RB = "6B - Range box"
+G_P  = "7 - Panel and alerts"
+G_AL = "8 - Algorithmic level settings (turn it on in group 2)"
+
+// ============================= 1 - RANGES ====================================
+tzIn      = input.string("America/New_York", "Time zone", group = G_R)
+s1On      = input.bool(true, "London range   on / window (ET)", inline = "s1", group = G_R)
+s1Sess    = input.session("0112-0212", "", inline = "s1", group = G_R)
+s2On      = input.bool(true, "New York range   on / window (ET)", inline = "s2", group = G_R)
+s2Sess    = input.session("0812-0912", "", inline = "s2", group = G_R)
+s3On      = input.bool(true, "Asia range   on / window (ET)", inline = "s3", group = G_R)
+s3Sess    = input.session("1812-1912", "", inline = "s3", group = G_R)
+MF_W      = "Wick"
+MF_B      = "Body"
+msrFrom   = input.string(MF_W, "MEASURE FROM", options = [MF_W, MF_B], group = G_SD, tooltip = "For all three ranges. Wick: highest high to lowest low. Body: highest candle body to lowest candle body. SD 1-2-3 and the 0.5 steps follow this pick. The algorithmic level does not: it is always wick to wick.")
+bodyOn    = msrFrom == MF_B
+maxR      = input.int(1, "MAX RANGES TO SHOW, each session   (1 = only the latest)", minval = 1, maxval = 20, group = G_R, tooltip = "Counts per session: 5 with only New York on = the last 5 New York ranges. Past ranges stop where the next window of that session opened. TradingView keeps 500 lines per script, so with all three sessions on keep this near 6; past that the oldest ones drop off by themselves.")
+showEQ    = input.bool(true,  "Draw range equilibrium (EQ / Q2 50%)", group = G_R)
+showQuad  = input.bool(true,  "Draw Q1 25% and Q3 75%", group = G_R)
+showBox   = input.bool(true,  "Draw the shaded range box over the window", group = G_R)
+showBodyI = input.bool(true,  "Draw body high / body low (wick mode only)", group = G_R)
+showBody  = showBodyI and not bodyOn
+useLTF    = input.bool(true, "Measure the range on 1-minute bars (exact 1:12 / 8:12 edges)", group = G_R)
+sweepWick = input.bool(true, "A side is 'taken' by a wick (off = by a close)", group = G_R)
+
+// ====================== 2 - MEASUREMENT ==========================
+sdOn    = input.bool(true, "Draw the measurement picked below", group = G_SD)
+SD_ORB  = "SD 1 - 2 - 3 (wick or body)"
+SD_LEC  = "SD 0.5 steps (wick or body)"
+SD_ALG  = "Algorithmic level (always wick to wick)"
+sdMode  = input.string(SD_ORB, "SHOW", options = [SD_ORB, SD_LEC, SD_ALG], group = G_SD)
+sd1On   = input.bool(true, "SD 1-2-3 - show 1 SD", group = G_SD)
+sd2On   = input.bool(true, "SD 1-2-3 - show 2 SD", group = G_SD)
+sd3On   = input.bool(true, "SD 1-2-3 - show 3 SD", group = G_SD)
+sdFirst = input.float(0.5, "SD 0.5 steps - first SD step",  minval = 0.1, step = 0.1, group = G_SD)
+sdLast  = input.float(2.5, "SD 0.5 steps - last SD step",   minval = 0.1, step = 0.1, group = G_SD)
+sdStep  = input.float(0.5, "SD 0.5 steps - step size",      minval = 0.1, step = 0.1, group = G_SD)
+sdUpOn  = input.bool(true, "Project above the range", group = G_SD)
+sdDnOn  = input.bool(true, "Project below the range",  group = G_SD)
+
+// ============== 2B - ZONE PROJECTIONS ==================
+G_ZP     = "2B - Zone projections 10-50% (SD 1-2-3 only)"
+zpOn     = input.bool(true, "Draw zone projections", group = G_ZP)
+zpMirror = input.bool(true, "Also project below the range (low to -1 / -2 / -3 SD)", group = G_ZP)
+zpFirst  = input.string("Touch", "First zone turns on when price", options = ["Touch", "Close"], group = G_ZP, tooltip = "Touch = price trades to the range high / low. Close = a candle closes beyond it. The 1-2 SD and 2-3 SD zones always need a close inside them.")
+zpOn1    = input.bool(true, "Level 1   on / % / colour", inline = "z1", group = G_ZP)
+zpP1     = input.float(10, "", minval = 0, maxval = 100, inline = "z1", group = G_ZP)
+zpC1     = input.color(color.gray, "", inline = "z1", group = G_ZP)
+zpOn2    = input.bool(true, "Level 2   on / % / colour", inline = "z2", group = G_ZP)
+zpP2     = input.float(20, "", minval = 0, maxval = 100, inline = "z2", group = G_ZP)
+zpC2     = input.color(color.yellow, "", inline = "z2", group = G_ZP)
+zpOn3    = input.bool(true, "Level 3   on / % / colour", inline = "z3", group = G_ZP)
+zpP3     = input.float(30, "", minval = 0, maxval = 100, inline = "z3", group = G_ZP)
+zpC3     = input.color(color.gray, "", inline = "z3", group = G_ZP)
+zpOn4    = input.bool(true, "Level 4   on / % / colour", inline = "z4", group = G_ZP)
+zpP4     = input.float(40, "", minval = 0, maxval = 100, inline = "z4", group = G_ZP)
+zpC4     = input.color(color.gray, "", inline = "z4", group = G_ZP)
+zpOn5    = input.bool(true, "Level 5   on / % / colour", inline = "z5", group = G_ZP)
+zpP5     = input.float(50, "", minval = 0, maxval = 100, inline = "z5", group = G_ZP)
+zpC5     = input.color(color.orange, "", inline = "z5", group = G_ZP)
+zpOn6    = input.bool(true, "Level 6   on / % / colour", inline = "z5b", group = G_ZP)
+zpP6     = input.float(25, "", minval = 0, maxval = 100, inline = "z5b", group = G_ZP)
+zpC6     = input.color(color.yellow, "", inline = "z5b", group = G_ZP)
+zpFillOn = input.bool(true, "Background fill   on / colour", inline = "zf1", group = G_ZP)
+zpFillC  = input.color(color.yellow, "", inline = "zf1", group = G_ZP)
+zpFillOp = input.int(85, "Background fill   opacity % (0 = solid)", minval = 0, maxval = 100, group = G_ZP)
+zpFillA  = input.float(20, "Background fill   from % / to %", minval = 0, maxval = 100, inline = "zf2", group = G_ZP)
+zpFillB  = input.float(25, "", minval = 0, maxval = 100, inline = "zf2", group = G_ZP)
+zpOp     = input.int(0, "Lines   opacity % / width", minval = 0, maxval = 100, inline = "z6", group = G_ZP)
+zpW      = input.int(1, "", minval = 1, maxval = 4, inline = "z6", group = G_ZP)
+zpSty    = input.string("Solid", "Lines   style", options = ["Solid", "Dashed", "Dotted"], group = G_ZP)
+zpTxtOn  = input.bool(true, "Text   on / add the price", inline = "z7", group = G_ZP)
+zpTxtPx  = input.bool(false, "", inline = "z7", group = G_ZP)
+zpTxtOwn = input.bool(false, "Text   use this colour (off = the line's colour)", inline = "z8", group = G_ZP)
+zpTxtC   = input.color(color.new(#b2b5be, 0), "", inline = "z8", group = G_ZP)
+zpTxtSz  = input.int(14, "Text   size", minval = 6, maxval = 40, group = G_ZP)
+zpBold   = input.bool(false, "Text   bold / italic", inline = "z9", group = G_ZP)
+zpItal   = input.bool(false, "", inline = "z9", group = G_ZP)
+zpTxtV   = input.string("Middle", "Text   vertical / horizontal", options = ["Top", "Middle", "Bottom"], inline = "za", group = G_ZP)
+zpTxtH   = input.string("Right", "", options = ["Left", "Center", "Right"], inline = "za", group = G_ZP)
+zpOff    = input.int(14, "Text   offset (bars right of the other line text)", minval = 0, maxval = 100, group = G_ZP)
+
+// =========================== 3 - ENTRY MODELS ================================
+m1On = input.bool(true, "Model 1 - inversion fair value gap (earliest entry)", group = G_M)
+m2On = input.bool(true, "Model 2 - order block made in liquidity (strongest)", group = G_M)
+m3On = input.bool(true, "Model 3 - three candle rotation (backup)",            group = G_M)
+
+m1Mode   = input.string("Close beyond the whole gap", "M1 inversion trigger",
+     options = ["Close beyond the whole gap", "Close beyond the gap CE (50%)"], group = G_M)
+m1Look   = input.int(0, "M1 - extra bars before range start to scan for gaps", minval = 0, maxval = 200, group = G_M)
+m1Accum  = input.bool(false, "M1 - require the gap to have been traded into first", group = G_M)
+
+m2Tol    = input.float(10.0, "M2 - OB extreme must sit within this % of the range, of the swept end", minval = 0.0, step = 1.0, group = G_M)
+m2MaxRun = input.int(6, "M2 - max consecutive OB candles to group", minval = 1, maxval = 20, group = G_M)
+
+m3Ref  = input.string("Highest high of the three", "M3 - close must clear",
+     options = ["Highest high of the three", "Highest close of the three"], group = G_M)
+m3Gate = input.bool(true, "M3 - only if Model 1 and Model 2 have not fired", group = G_M)
+
+oncePer = input.bool(true, "One entry per model per range", group = G_M)
+winMin   = input.int(30, "Prime window, minutes after range end", minval = 0, group = G_M)
+winFilt  = input.bool(false, "Only take entries inside the prime window", group = G_M)
+
+// ======================== 4 - TARGETS AND STOPS ==============================
+t1EQ      = input.bool(true, "T1 = range equilibrium", group = G_T)
+t2Opp     = input.bool(true, "T2 = opposing end of the range", group = G_T)
+stopOff   = input.float(0.0, "Stop offset beyond the swept extreme (points)", minval = 0.0, step = 0.25, group = G_T)
+stopRef   = input.string("Swept extreme of the range", "Stop reference",
+     options = ["Swept extreme of the range", "Extreme of the sweep leg"], group = G_T)
+
+// ==================== 5 - LINES =======================
+rC    = input.color(color.new(#2962ff, 0), "Range H/L   colour / opacity %", inline="r1", group=G_LN)
+rOp   = input.int(0, "", minval=0, maxval=100, inline="r1", group=G_LN)
+rW    = input.int(2, "Range H/L   width / style", minval=1, maxval=4, inline="r2", group=G_LN)
+rSty  = input.string("Solid", "", options=["Solid","Dashed","Dotted"], inline="r2", group=G_LN)
+eC    = input.color(color.new(#787b86, 0), "Range EQ   colour / opacity %", inline="e1", group=G_LN)
+eOp   = input.int(0, "", minval=0, maxval=100, inline="e1", group=G_LN)
+eW    = input.int(1, "Range EQ   width / style", minval=1, maxval=4, inline="e2", group=G_LN)
+eSty  = input.string("Dashed", "", options=["Solid","Dashed","Dotted"], inline="e2", group=G_LN)
+bC    = input.color(color.new(#ff9800, 0), "Body H/L   colour / opacity %", inline="b1", group=G_LN)
+bOp   = input.int(20, "", minval=0, maxval=100, inline="b1", group=G_LN)
+bW    = input.int(1, "Body H/L   width / style", minval=1, maxval=4, inline="b2", group=G_LN)
+bSty  = input.string("Dotted", "", options=["Solid","Dashed","Dotted"], inline="b2", group=G_LN)
+qC    = input.color(color.new(#b2b5be, 30), "Q1 / Q3   colour / opacity %", inline="q1", group=G_LN)
+qOp   = input.int(0, "", minval=0, maxval=100, inline="q1", group=G_LN)
+qW    = input.int(1, "Q1 / Q3   width / style", minval=1, maxval=4, inline="q2", group=G_LN)
+qSty  = input.string("Dashed", "", options=["Solid","Dashed","Dotted"], inline="q2", group=G_LN)
+s1C   = input.color(color.new(#26a69a, 0), "1 SD   colour / opacity %", inline="s5", group=G_LN)
+s1Op  = input.int(0, "", minval=0, maxval=100, inline="s5", group=G_LN)
+s2C   = input.color(color.new(#ff9800, 0), "2 SD   colour / opacity %", inline="s6", group=G_LN)
+s2Op  = input.int(0, "", minval=0, maxval=100, inline="s6", group=G_LN)
+s3C   = input.color(color.new(#ef5350, 0), "3 SD   colour / opacity %", inline="s7", group=G_LN)
+s3Op  = input.int(0, "", minval=0, maxval=100, inline="s7", group=G_LN)
+sW    = input.int(1, "SD levels   width / style", minval=1, maxval=4, inline="s4", group=G_LN)
+sSty  = input.string("Solid", "", options=["Solid","Dashed","Dotted"], inline="s4", group=G_LN)
+axisLbl = input.bool(false, "Axis price label on the range levels", group=G_LN)
+lTxtOn  = input.bool(true, "Line text   on / colour", inline="t1", group=G_LN)
+lTxtC   = input.color(color.new(#b2b5be, 0), "", inline="t1", group=G_LN)
+lTxtSz  = input.int(14, "Line text   size / vertical", minval=6, maxval=40, inline="t2", group=G_LN)
+lTxtV   = input.string("Middle", "", options=["Top","Middle","Bottom"], inline="t2", group=G_LN)
+lTxtH   = input.string("Right", "Line text   horizontal", options=["Left","Center","Right"], inline="t3", group=G_LN)
+lblOff  = input.int(2, "Line text   offset (bars right of the current candle)", minval=0, maxval=50, group=G_LN)
+
+// ==================== 6 - BOXES =======================
+bxExt   = input.string("Right", "Extend", options=["None","Left","Right"], group=G_BX)
+bxBC    = input.color(color.new(#26a69a, 0), "Border   colour / opacity %", inline="x1", group=G_BX)
+bxBOp   = input.int(0, "", minval=0, maxval=100, inline="x1", group=G_BX)
+bxBW    = input.int(1, "Border   width / style", minval=1, maxval=4, inline="x2", group=G_BX)
+bxBSty  = input.string("Solid", "", options=["Solid","Dashed","Dotted"], inline="x2", group=G_BX)
+bxMidOn = input.bool(true, "Middle line   on / colour", inline="x3", group=G_BX)
+bxMidC  = input.color(color.new(#26a69a, 0), "", inline="x3", group=G_BX)
+bxMidOp = input.int(40, "Middle line   opacity % / width", minval=0, maxval=100, inline="x4", group=G_BX)
+bxMidW  = input.int(1, "", minval=1, maxval=4, inline="x4", group=G_BX)
+bxMidSty= input.string("Dotted", "Middle line   style", options=["Solid","Dashed","Dotted"], inline="x5", group=G_BX)
+bxFillOn= input.bool(true, "Background fill   on / colour", inline="x6", group=G_BX)
+bxFillC = input.color(color.new(#26a69a, 0), "", inline="x6", group=G_BX)
+bxFillOp= input.int(85, "Background fill   opacity %", minval=0, maxval=100, inline="x7", group=G_BX)
+bxTxtOn = input.bool(true, "Box text   on / colour", inline="x8", group=G_BX)
+bxTxtC  = input.color(color.new(#b2b5be, 0), "", inline="x8", group=G_BX)
+bxTxtSz = input.int(14, "Box text   size / vertical", minval=6, maxval=40, inline="x9", group=G_BX)
+bxTxtV  = input.string("Inside", "", options=["Top","Inside","Bottom"], inline="x9", group=G_BX)
+bxTxtH  = input.string("Right", "Box text   horizontal", options=["Left","Center","Right"], inline="xa", group=G_BX)
+
+// =============== 6B - RANGE BOX ======================
+rbExt    = input.string("None", "Extend", options=["None","Left","Right"], group=G_RB)
+rbBC     = input.color(color.new(#2962ff, 0), "Border   colour / opacity %", inline="y1", group=G_RB)
+rbBOp    = input.int(20, "", minval=0, maxval=100, inline="y1", group=G_RB)
+rbBW     = input.int(2, "Border   width / style", minval=1, maxval=4, inline="y2", group=G_RB)
+rbBSty   = input.string("Solid", "", options=["Solid","Dashed","Dotted"], inline="y2", group=G_RB)
+rbMidOn  = input.bool(false, "Middle line   on / colour", inline="y3", group=G_RB)
+rbMidC   = input.color(color.new(#2962ff, 0), "", inline="y3", group=G_RB)
+rbMidOp  = input.int(40, "Middle line   opacity % / width", minval=0, maxval=100, inline="y4", group=G_RB)
+rbMidW   = input.int(1, "", minval=1, maxval=4, inline="y4", group=G_RB)
+rbMidSty = input.string("Dotted", "Middle line   style", options=["Solid","Dashed","Dotted"], inline="y5", group=G_RB)
+rbFillOn = input.bool(true, "Background fill   on / colour", inline="y6", group=G_RB)
+rbFillC  = input.color(color.new(#2962ff, 0), "", inline="y6", group=G_RB)
+rbFillOp = input.int(85, "Background fill   opacity %", minval=0, maxval=100, inline="y7", group=G_RB)
+rbTxt    = input.string("", "Box text   content / colour", inline="y8", group=G_RB)
+rbTxtC   = input.color(color.new(#b2b5be, 0), "", inline="y8", group=G_RB)
+rbTxtSz  = input.int(14, "Box text   size / vertical", minval=6, maxval=40, inline="y9", group=G_RB)
+rbTxtV   = input.string("Top", "", options=["Top","Inside","Bottom"], inline="y9", group=G_RB)
+rbTxtH   = input.string("Center", "Box text   horizontal", options=["Left","Center","Right"], inline="ya", group=G_RB)
+
+// ========================= 7 - PANEL AND ALERTS ==============================
+pnlOn   = input.bool(true, "Panel   on / position", inline="p1", group=G_P)
+pnlPos  = input.string("Top right", "", options=["Top right","Top left","Bottom right","Bottom left","Middle right"], inline="p1", group=G_P)
+pnlSz   = input.int(14, "Panel   text size / colour / bg", minval=6, maxval=40, inline="p2", group=G_P)
+pnlTxtC = input.color(color.new(#d1d4dc, 0), "", inline="p2", group=G_P)
+pnlBgC  = input.color(color.new(#1e222d, 20), "", inline="p2", group=G_P)
+alOn    = input.bool(true, "Fire alert() events", group=G_P)
+alSlack = input.bool(false, "Format alerts as Slack JSON", group=G_P)
+
+// =================== 8 - ALGORITHMIC LEVEL ==========================
+algoOn  = sdOn and sdMode == SD_ALG
+algoInc = input.float(5, "A round number every (handles)", minval = 0.25, step = 0.25, group = G_AL)
+algoStp = input.float(10, "Handles between projections", minval = 0.25, step = 0.25, group = G_AL)
+algoN   = input.int(3, "Projections past the level", minval = 0, maxval = 10, group = G_AL)
+algoUp  = input.bool(true, "Above the range / below the range", inline = "a0", group = G_AL)
+algoDn  = input.bool(true, "", inline = "a0", group = G_AL)
+alC     = input.color(color.aqua, "Lines   colour / opacity % (0 = solid)", inline = "a1", group = G_AL)
+alOp    = input.int(0, "", minval = 0, maxval = 100, inline = "a1", group = G_AL)
+alW     = input.int(1, "Lines   width / style", minval = 1, maxval = 4, inline = "a2", group = G_AL)
+alSty   = input.string("Solid", "", options = ["Solid", "Dashed", "Dotted"], inline = "a2", group = G_AL)
+alTxOn  = input.bool(true, "Text   on / write the price", inline = "a3", group = G_AL)
+alTxPx  = input.bool(true, "", inline = "a3", group = G_AL)
+alTx    = input.string("ALGO", "Text   content", group = G_AL)
+alTxC   = input.color(color.aqua, "Text   colour / size", inline = "a4", group = G_AL)
+alTxSz  = input.int(14, "", minval = 6, maxval = 40, inline = "a4", group = G_AL)
+alBold  = input.bool(false, "Text   bold / italic", inline = "a5", group = G_AL)
+alItal  = input.bool(false, "", inline = "a5", group = G_AL)
+alTxV   = input.string("Middle", "Text   vertical / horizontal", options = ["Top", "Middle", "Bottom"], inline = "a6", group = G_AL)
+alTxH   = input.string("Right", "", options = ["Left", "Center", "Right"], inline = "a6", group = G_AL)
+alOff   = input.int(25, "Text   offset (bars right of the current candle)", minval = 0, maxval = 200, group = G_AL, tooltip = "Keeps this text clear of the SD and zone text. The LINES still stop on the current candle.")
+
+// ============================== HELPERS ======================================
+f_sty(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+f_op(color c, int o) => color.new(c, o)
+f_lblStyle(string v) => v == "Top" ? label.style_label_down : v == "Bottom" ? label.style_label_up : label.style_none
+f_align(string h) => h == "Left" ? text.align_left : h == "Center" ? text.align_center : text.align_right
+f_bxV(string v) => v == "Top" ? text.align_top : v == "Bottom" ? text.align_bottom : text.align_center
+f_bxExt(string e) => e == "Left" ? extend.left : e == "None" ? extend.none : extend.right
+
+var table pnl = na
+
+// ============================== TYPES ========================================
+type Gap
+    float top
+    float bot
+    int   dir      // +1 bullish gap, -1 bearish gap
+    bool  tested   // price has traded back into it
+    bool  dead     // already inverted / used
+    int   bidx
+
+type Snap
+    array<line>  l1
+    array<label> b1
+    array<box>   x1
+    array<line>  l2
+    array<line>  l3
+    array<label> b3
+    array<line>  l4
+    array<label> b4
+    box          rb
+    line         rm
+    box          zf
+
+type TBR
+    string nm
+    float  hi   = na
+    float  lo   = na
+    float  bhi  = na
+    float  blo  = na
+    float  whi  = na
+    float  wlo  = na
+    bool   upOn  = false
+    bool   dnOn  = false
+    float  upFar = na
+    float  dnFar = na
+    int    x1   = na
+    int    xEnd = na
+    int    tEnd = na
+    bool   live = false      // inside the window
+    bool   done = false      // window finished, levels set
+    int    dir  = 0          // +1 long (low taken), -1 short (high taken)
+    bool   m1   = false
+    bool   m2   = false
+    bool   m3   = false
+    int    conf = 0
+    float  entry = na
+    float  stop  = na
+    float  legEx = na        // extreme of the sweep leg
+    bool   tgtHit = false
+    box    rb   = na
+    line   rbml = na
+    array<line>  lns  = na
+    array<label> lbs  = na
+    array<box>   bxs  = na
+    array<line>  mids = na
+    array<Gap>   gaps = na
+    int          zz   = 0    // zone projection state: 0 off, 1/2/3 above, -1/-2/-3 below
+    array<line>  zl   = na
+    array<label> zb   = na
+    box          zf   = na   // background fill between two projection levels
+    array<line>  al   = na   // algorithmic level lines
+    array<label> ab   = na   // algorithmic level text
+    array<Snap>  hist = na
+
+f_newTBR(string nm) =>
+    TBR.new(nm = nm, lns = array.new<line>(), lbs = array.new<label>(),
+         bxs = array.new<box>(), mids = array.new<line>(), gaps = array.new<Gap>(),
+         zl = array.new<line>(), zb = array.new<label>(),
+         al = array.new<line>(), ab = array.new<label>(), hist = array.new<Snap>())
+
+// --------------------------- drawing ------------------------
+f_line(TBR t, float y, string txt, color c, int op, int w, string sty) =>
+    ln = line.new(t.x1, y, bar_index, y, xloc = xloc.bar_index,
+         color = f_op(c, op), width = w, style = f_sty(sty))
+    array.push(t.lns, ln)
+    if lTxtOn and txt != ""
+        lb = label.new(bar_index, y, txt, xloc = xloc.bar_index,
+             style = f_lblStyle(lTxtV), color = color(na), textcolor = f_op(lTxtC, 0),
+             size = lTxtSz, textalign = f_align(lTxtH))
+        array.push(t.lbs, lb)
+    else
+        array.push(t.lbs, label.new(bar_index, y, "", xloc = xloc.bar_index,
+             style = label.style_none, color = color(na), textcolor = color(na)))
+    ln
+
+f_box(TBR t, int x1, float top, float bot, string txt) =>
+    bx = box.new(x1, top, bar_index, bot, xloc = xloc.bar_index,
+         border_color = f_op(bxBC, bxBOp), border_width = bxBW, border_style = f_sty(bxBSty),
+         bgcolor = bxFillOn ? f_op(bxFillC, bxFillOp) : color(na),
+         extend = f_bxExt(bxExt),
+         text = bxTxtOn ? txt : "", text_color = f_op(bxTxtC, 0), text_size = bxTxtSz,
+         text_halign = f_align(bxTxtH), text_valign = f_bxV(bxTxtV))
+    array.push(t.bxs, bx)
+    if bxMidOn
+        md = line.new(x1, (top + bot) / 2, bar_index, (top + bot) / 2, xloc = xloc.bar_index,
+             color = f_op(bxMidC, bxMidOp), width = bxMidW, style = f_sty(bxMidSty))
+        array.push(t.mids, md)
+    bx
+
+f_sdC(float k)  => k <= 1.0 ? s1C  : k <= 2.0 ? s2C  : s3C
+f_sdOp(float k) => k <= 1.0 ? s1Op : k <= 2.0 ? s2Op : s3Op
+
+f_rangeBox(TBR t) =>
+    box.delete(t.rb)
+    line.delete(t.rbml)
+    t.rb := box.new(t.x1, t.hi, t.xEnd, t.lo, xloc = xloc.bar_index, border_color = f_op(rbBC, rbBOp), border_width = rbBW, border_style = f_sty(rbBSty), bgcolor = rbFillOn ? f_op(rbFillC, rbFillOp) : color(na), extend = f_bxExt(rbExt), text = rbTxt, text_color = f_op(rbTxtC, 0), text_size = rbTxtSz, text_halign = f_align(rbTxtH), text_valign = f_bxV(rbTxtV))
+    if rbMidOn
+        t.rbml := line.new(t.x1, (t.hi + t.lo) / 2, t.xEnd, (t.hi + t.lo) / 2, xloc = xloc.bar_index, color = f_op(rbMidC, rbMidOp), width = rbMidW, style = f_sty(rbMidSty))
+    t.rb
+
+f_walk(TBR t) =>
+    if array.size(t.lns) > 0
+        for i = 0 to array.size(t.lns) - 1
+            line.set_x2(array.get(t.lns, i), bar_index)
+    if array.size(t.lbs) > 0
+        for i = 0 to array.size(t.lbs) - 1
+            lb = array.get(t.lbs, i)
+            int x1s = na(t.x1) ? bar_index : t.x1
+            lx = lTxtH == "Left" ? x1s : lTxtH == "Center" ? math.round((x1s + bar_index) / 2) : bar_index + lblOff
+            label.set_x(lb, lx)
+    if array.size(t.bxs) > 0
+        for i = 0 to array.size(t.bxs) - 1
+            box.set_right(array.get(t.bxs, i), bar_index)
+    if array.size(t.mids) > 0
+        for i = 0 to array.size(t.mids) - 1
+            line.set_x2(array.get(t.mids, i), bar_index)
+
+f_roll(TBR t) =>
+    if array.size(t.lns) > 0
+        for b in t.bxs
+            box.set_extend(b, extend.none)
+        box.set_extend(t.rb, extend.none)
+        for b in t.ab
+            if label.get_x(b) > bar_index
+                label.set_x(b, bar_index + 2)
+        array.push(t.hist, Snap.new(t.lns, t.lbs, t.bxs, t.mids, t.zl, t.zb, t.al, t.ab, t.rb, t.rbml, t.zf))
+    t.lns  := array.new<line>()
+    t.lbs  := array.new<label>()
+    t.bxs  := array.new<box>()
+    t.mids := array.new<line>()
+    t.zl   := array.new<line>()
+    t.zb   := array.new<label>()
+    t.al   := array.new<line>()
+    t.ab   := array.new<label>()
+    t.rb   := na
+    t.rbml := na
+    t.zf   := na
+    t.zz   := 0
+    array.clear(t.gaps)
+
+f_delL(array<line> a) =>
+    for x in a
+        line.delete(x)
+f_delB(array<label> a) =>
+    for x in a
+        label.delete(x)
+
+f_prune(TBR t) =>
+    while array.size(t.hist) > maxR - 1
+        Snap h = array.shift(t.hist)
+        f_delL(h.l1)
+        f_delL(h.l2)
+        f_delL(h.l3)
+        f_delL(h.l4)
+        f_delB(h.b1)
+        f_delB(h.b3)
+        f_delB(h.b4)
+        for x in h.x1
+            box.delete(x)
+        box.delete(h.rb)
+        box.delete(h.zf)
+        line.delete(h.rm)
+    array.size(t.hist)
+
+f_zp(TBR t, bool on, float pct, color col, float base, float dir, float rng) =>
+    if on
+        float y = base + dir * rng * pct / 100.0
+        array.push(t.zl, line.new(t.x1, y, bar_index, y, xloc = xloc.bar_index, color = color.new(col, zpOp), width = zpW, style = f_sty(zpSty)))
+        if zpTxtOn
+            string tx = str.tostring(pct, "#.##") + "%" + (zpTxtPx ? "  " + str.tostring(y, format.mintick) : "")
+            int lx = zpTxtH == "Left" ? t.x1 : zpTxtH == "Center" ? math.round((t.x1 + bar_index) / 2) : bar_index + lblOff + zpOff
+            string lst = zpTxtV == "Top" ? label.style_label_down : zpTxtV == "Bottom" ? label.style_label_up : label.style_label_left
+            array.push(t.zb, label.new(lx, y, tx, xloc = xloc.bar_index, style = lst, color = color(na), textcolor = color.new(zpTxtOwn ? zpTxtC : col, 0), size = zpTxtSz, text_formatting = (zpBold ? text.format_bold : text.format_none) + (zpItal ? text.format_italic : text.format_none)))
+
+// ------------------------------ alerts ---------------------------------------
+f_msg(string sess, string model, string side, float e, float st, float tg1, float tg2, int conf) =>
+    txt = sess + " | " + model + " | " + side + " | entry " + str.tostring(e, format.mintick) + " | stop " + str.tostring(st, format.mintick) + " | T1 " + (na(tg1) ? "off" : str.tostring(tg1, format.mintick)) + " | T2 " + (na(tg2) ? "off" : str.tostring(tg2, format.mintick)) + " | confirmations " + str.tostring(conf) + "/3"
+    alSlack ? '{"text":"' + txt + '"}' : txt
+
+// ============================ RANGE ENGINE ===================================
+var TBR t1 = f_newTBR("LONDON TBR")
+var TBR t2 = f_newTBR("NEW YORK TBR")
+var TBR t3 = f_newTBR("ASIA TBR")
+
+f_inSess(string sess) => not na(time(timeframe.period, sess, tzIn))
+
+f_sMin(string s) => int(str.tonumber(str.substring(s, 0, 2)) * 60 + str.tonumber(str.substring(s, 2, 4)))
+f_eMin(string s) => int(str.tonumber(str.substring(s, 5, 7)) * 60 + str.tonumber(str.substring(s, 7, 9)))
+
+string ltfTF = timeframe.in_seconds(timeframe.period) > 60 ? "1" : timeframe.period
+float srcH = bodyOn ? math.max(open, close) : high
+float srcL = bodyOn ? math.min(open, close) : low
+ltfH = request.security_lower_tf(syminfo.tickerid, ltfTF, srcH)
+ltfL = request.security_lower_tf(syminfo.tickerid, ltfTF, srcL)
+ltfWH = request.security_lower_tf(syminfo.tickerid, ltfTF, high)
+ltfWL = request.security_lower_tf(syminfo.tickerid, ltfTF, low)
+ltfO = request.security_lower_tf(syminfo.tickerid, ltfTF, open)
+ltfC = request.security_lower_tf(syminfo.tickerid, ltfTF, close)
+ltfT = request.security_lower_tf(syminfo.tickerid, ltfTF, time)
+bool ltfOK = useLTF and timeframe.in_seconds(timeframe.period) > 60
+
+f_runLen(bool wantDown) =>
+    int n = 0
+    bool stp = false
+    for i = 1 to 20
+        if not stp and i <= m2MaxRun
+            bool isDown = close[i] < open[i]
+            if (wantDown and isDown) or (not wantDown and close[i] > open[i])
+                n := i
+            else
+                stp := true
+    n
+
+f_runHigh(int n) =>
+    float h = na
+    if n > 0
+        h := high[1]
+        for i = 1 to 20
+            if i <= n
+                h := math.max(h, high[i])
+    h
+
+f_runLow(int n) =>
+    float l = na
+    if n > 0
+        l := low[1]
+        for i = 1 to 20
+            if i <= n
+                l := math.min(l, low[i])
+    l
+
+// --------------------------- the per-range process ---------------------------
+f_process(TBR t, bool en, string sess, int sMin, int eMin, bool ltfOn, array<float> aH, array<float> aL, array<float> aO, array<float> aC, array<int> aT, array<float> aWH, array<float> aWL) =>
+    string outMsg = ""
+    float wH = na
+    float wL = na
+    float wkH = na
+    float wkL = na
+    float wBH = na
+    float wBL = na
+    bool inW = false
+    if ltfOn and array.size(aT) > 0
+        for i = 0 to array.size(aT) - 1
+            int tmm = hour(array.get(aT, i), tzIn) * 60 + minute(array.get(aT, i), tzIn)
+            bool okm = eMin > sMin ? (tmm >= sMin and tmm < eMin) : (tmm >= sMin or tmm < eMin)
+            if okm
+                float hh = array.get(aH, i)
+                float ll = array.get(aL, i)
+                wkH := na(wkH) ? array.get(aWH, i) : math.max(wkH, array.get(aWH, i))
+                wkL := na(wkL) ? array.get(aWL, i) : math.min(wkL, array.get(aWL, i))
+                float oo = array.get(aO, i)
+                float cc = array.get(aC, i)
+                wH  := na(wH)  ? hh : math.max(wH, hh)
+                wL  := na(wL)  ? ll : math.min(wL, ll)
+                wBH := na(wBH) ? math.max(oo, cc) : math.max(wBH, math.max(oo, cc))
+                wBL := na(wBL) ? math.min(oo, cc) : math.min(wBL, math.min(oo, cc))
+        inW := en and not na(wH)
+    else
+        inW := en and f_inSess(sess)
+        wH  := srcH
+        wL  := srcL
+        wkH := high
+        wkL := low
+        wBH := math.max(open, close)
+        wBL := math.min(open, close)
+
+    if inW and not t.live
+        f_roll(t)
+        t.live  := true
+        t.done  := false
+        t.hi    := wH
+        t.lo    := wL
+        t.bhi   := wBH
+        t.blo   := wBL
+        t.whi   := wkH
+        t.wlo   := wkL
+        t.x1    := bar_index
+        t.dir   := 0
+        t.m1    := false
+        t.m2    := false
+        t.m3    := false
+        t.conf  := 0
+        t.entry := na
+        t.stop  := na
+        t.legEx := na
+        t.tgtHit := false
+
+    else if inW and t.live
+        t.hi  := math.max(t.hi, wH)
+        t.lo  := math.min(t.lo, wL)
+        t.bhi := math.max(t.bhi, wBH)
+        t.blo := math.min(t.blo, wBL)
+        t.whi := math.max(t.whi, wkH)
+        t.wlo := math.min(t.wlo, wkL)
+
+    if t.live and not inW
+        t.live := false
+        t.done := true
+        t.xEnd := bar_index
+        t.tEnd := time
+        float rng  = t.hi - t.lo
+        if showBox
+            f_rangeBox(t)
+        f_line(t, t.hi, t.nm + " H: " + str.tostring(t.hi, format.mintick), rC, rOp, rW, rSty)
+        f_line(t, t.lo, t.nm + " L: " + str.tostring(t.lo, format.mintick), rC, rOp, rW, rSty)
+        if showEQ
+            f_line(t, t.lo + rng * 0.50, "Q2 50%: " + str.tostring(t.lo + rng * 0.50, format.mintick), eC, eOp, eW, eSty)
+        if showQuad
+            f_line(t, t.lo + rng * 0.75, "Q3 75%: " + str.tostring(t.lo + rng * 0.75, format.mintick), qC, qOp, qW, qSty)
+            f_line(t, t.lo + rng * 0.25, "Q1 25%: " + str.tostring(t.lo + rng * 0.25, format.mintick), qC, qOp, qW, qSty)
+        if showBody
+            f_line(t, t.bhi, "BODY H: " + str.tostring(t.bhi, format.mintick), bC, bOp, bW, bSty)
+            f_line(t, t.blo, "BODY L: " + str.tostring(t.blo, format.mintick), bC, bOp, bW, bSty)
+        if sdOn and sdMode == SD_ORB and rng > 0
+            for i = 1 to 3
+                bool shw = i == 1 ? sd1On : i == 2 ? sd2On : sd3On
+                float kk = i
+                if shw and sdUpOn
+                    f_line(t, t.hi + kk * rng, "+" + str.tostring(i) + " SD: " + str.tostring(t.hi + kk * rng, format.mintick), f_sdC(kk), f_sdOp(kk), sW, sSty)
+                if shw and sdDnOn
+                    f_line(t, t.lo - kk * rng, "-" + str.tostring(i) + " SD: " + str.tostring(t.lo - kk * rng, format.mintick), f_sdC(kk), f_sdOp(kk), sW, sSty)
+        if sdOn and sdMode == SD_LEC and rng > 0
+            int nSD = math.max(0, math.min(40, int(math.floor((sdLast - sdFirst) / sdStep)) + 1))
+            for i = 0 to 39
+                if i < nSD
+                    float k = sdFirst + i * sdStep
+                    if sdUpOn
+                        f_line(t, t.hi + k * rng, "+" + str.tostring(k, "#.#") + " SD: " + str.tostring(t.hi + k * rng, format.mintick), f_sdC(k), f_sdOp(k), sW, sSty)
+                    if sdDnOn
+                        f_line(t, t.lo - k * rng, "-" + str.tostring(k, "#.#") + " SD: " + str.tostring(t.lo - k * rng, format.mintick), f_sdC(k), f_sdOp(k), sW, sSty)
+
+    if t.done or t.live
+        bool scan = bar_index >= (na(t.x1) ? bar_index : t.x1 - m1Look)
+        if scan and barstate.isconfirmed
+            if low > high[2]
+                array.push(t.gaps, Gap.new(top = low, bot = high[2], dir = 1, tested = false, dead = false, bidx = bar_index))
+            if high < low[2]
+                array.push(t.gaps, Gap.new(top = low[2], bot = high, dir = -1, tested = false, dead = false, bidx = bar_index))
+        if array.size(t.gaps) > 300
+            array.shift(t.gaps)
+        if array.size(t.gaps) > 0
+            for i = 0 to array.size(t.gaps) - 1
+                g = array.get(t.gaps, i)
+                if not g.dead and high >= g.bot and low <= g.top
+                    g.tested := true
+
+    if t.done and t.dir == 0
+        bool tookHi = sweepWick ? high > t.hi : close > t.hi
+        bool tookLo = sweepWick ? low  < t.lo : close < t.lo
+        if tookLo and not tookHi
+            t.dir   := 1
+            t.legEx := low
+            t.conf  := 1   // the failure at the swept side is confirmation one
+        else if tookHi and not tookLo
+            t.dir   := -1
+            t.legEx := high
+            t.conf  := 1
+    else if t.done and t.dir != 0 and not t.tgtHit
+        t.legEx := t.dir == 1 ? math.min(t.legEx, low) : math.max(t.legEx, high)
+
+    if t.done and t.dir != 0 and not t.tgtHit
+        if (t.dir == 1 and high >= t.hi) or (t.dir == -1 and low <= t.lo)
+            t.tgtHit := true
+
+    bool inPrime = na(t.tEnd) ? false : (time - t.tEnd <= winMin * 60 * 1000)
+    bool winOK   = not winFilt or inPrime
+
+    float rng2  = t.hi - t.lo
+    float tol   = rng2 * m2Tol / 100.0
+    float eqLvl = t.lo + rng2 / 2
+    bool armed  = t.done and t.dir != 0 and not t.tgtHit and winOK and barstate.isconfirmed
+
+    if armed and m1On and (not t.m1 or not oncePer) and array.size(t.gaps) > 0
+        for i = 0 to array.size(t.gaps) - 1
+            g = array.get(t.gaps, i)
+            if not g.dead and (not m1Accum or g.tested)
+                float lvlUp = m1Mode == "Close beyond the gap CE (50%)" ? (g.top + g.bot) / 2 : g.top
+                float lvlDn = m1Mode == "Close beyond the gap CE (50%)" ? (g.top + g.bot) / 2 : g.bot
+                bool invBull = g.dir == -1 and close > lvlUp
+                bool invBear = g.dir ==  1 and close < lvlDn
+                if (invBull and t.dir == 1) or (invBear and t.dir == -1)
+                    g.dead  := true
+                    t.m1    := true
+                    t.conf  := t.conf + 1
+                    t.entry := close
+                    t.stop  := (stopRef == "Swept extreme of the range" ? (t.dir == 1 ? t.lo : t.hi) : t.legEx) + (t.dir == 1 ? -stopOff : stopOff)
+                    f_box(t, g.bidx - 2, g.top, g.bot, "iFVG")
+                    outMsg := f_msg(t.nm, "M1 inversion FVG", t.dir == 1 ? "LONG" : "SHORT", t.entry, t.stop, t1EQ ? eqLvl : na, t2Opp ? (t.dir == 1 ? t.hi : t.lo) : na, t.conf)
+
+    if armed and m2On and (not t.m2 or not oncePer)
+        int n = f_runLen(t.dir == 1)
+        if n > 0
+            float oH = f_runHigh(n)
+            float oL = f_runLow(n)
+            bool atLiq = t.dir == 1 ? math.abs(oL - t.lo) <= tol : math.abs(oH - t.hi) <= tol
+            bool through = t.dir == 1 ? close > oH : close < oL
+            if atLiq and through
+                t.m2    := true
+                t.conf  := t.conf + 1
+                t.entry := close
+                t.stop  := (stopRef == "Swept extreme of the range" ? (t.dir == 1 ? t.lo : t.hi) : t.legEx) + (t.dir == 1 ? -stopOff : stopOff)
+                f_box(t, bar_index - n, oH, oL, "OB in liquidity")
+                outMsg := f_msg(t.nm, "M2 OB made in liquidity", t.dir == 1 ? "LONG" : "SHORT", t.entry, t.stop, t1EQ ? eqLvl : na, t2Opp ? (t.dir == 1 ? t.hi : t.lo) : na, t.conf)
+
+    if armed and m3On and (not t.m3 or not oncePer) and (not m3Gate or (not t.m1 and not t.m2))
+        bool three = t.dir == 1 ? (close[1] < open[1] and close[2] < open[2] and close[3] < open[3]) : (close[1] > open[1] and close[2] > open[2] and close[3] > open[3])
+        float refUp = m3Ref == "Highest close of the three" ? math.max(math.max(close[1], close[2]), close[3]) : math.max(math.max(high[1], high[2]), high[3])
+        float refDn = m3Ref == "Highest close of the three" ? math.min(math.min(close[1], close[2]), close[3]) : math.min(math.min(low[1], low[2]), low[3])
+        bool rot = t.dir == 1 ? close > refUp : close < refDn
+        if three and rot
+            t.m3    := true
+            t.conf  := t.conf + 1
+            t.entry := close
+            t.stop  := (stopRef == "Swept extreme of the range" ? (t.dir == 1 ? t.lo : t.hi) : t.legEx) + (t.dir == 1 ? -stopOff : stopOff)
+            f_box(t, bar_index - 3, math.max(math.max(high[1], high[2]), high[3]), math.min(math.min(low[1], low[2]), low[3]), "3 candle rotation")
+            outMsg := f_msg(t.nm, "M3 three candle rotation", t.dir == 1 ? "LONG" : "SHORT", t.entry, t.stop, t1EQ ? eqLvl : na, t2Opp ? (t.dir == 1 ? t.hi : t.lo) : na, t.conf)
+
+    f_walk(t)
+    outMsg
+
+f_leave(bool on0, float far0, float edge, float rng, float d) =>
+    bool  on  = on0
+    float far = far0
+    float px  = d > 0 ? high : low
+    if na(far)
+        if (px - edge) * d > 0 and (zpFirst == "Touch" or (close - edge) * d > 0)
+            on  := true
+            far := px
+    else if (px - far) * d > 0
+        on  := true
+        far := px
+    int z = 0
+    if not na(far)
+        int   k    = math.min(3, int(math.floor((far - edge) * d / rng + 0.0000001)))
+        float past = (close - (edge + d * k * rng)) * d
+        bool  back = k == 0 ? past <= 0 : past < 0
+        if back and barstate.isconfirmed
+            on := false
+        z := not on ? 0 : math.max(1, math.min(3, back ? k : k + 1))
+        if (close - edge) * d <= 0 and barstate.isconfirmed
+            far := na
+    [on, far, z]
+
+f_zone(TBR t) =>
+    float rng2 = t.hi - t.lo
+    t.zz := 0
+    if t.done and zpOn and sdOn and sdMode == SD_ORB and rng2 > 0
+        [uOn, uFar, uZ] = f_leave(t.upOn, t.upFar, t.hi, rng2, 1.0)
+        [dOn, dFar, dZ] = f_leave(t.dnOn, t.dnFar, t.lo, rng2, -1.0)
+        t.upOn  := uOn
+        t.upFar := uFar
+        t.dnOn  := dOn
+        t.dnFar := dFar
+        int dS = zpMirror ? dZ : 0
+        t.zz := uZ > 0 and (dS == 0 or close >= t.lo + rng2 / 2) ? uZ : -dS
+    else
+        t.upOn  := false
+        t.dnOn  := false
+        t.upFar := na
+        t.dnFar := na
+    if array.size(t.zl) > 0
+        for i = 0 to array.size(t.zl) - 1
+            line.delete(array.get(t.zl, i))
+        array.clear(t.zl)
+    if array.size(t.zb) > 0
+        for i = 0 to array.size(t.zb) - 1
+            label.delete(array.get(t.zb, i))
+        array.clear(t.zb)
+    box.delete(t.zf)
+    if t.done and t.zz != 0 and rng2 > 0
+        float zBase = t.zz == 1 ? t.hi : t.zz == 2 ? t.hi + rng2 : t.zz == 3 ? t.hi + 2 * rng2 : t.zz == -1 ? t.lo : t.zz == -2 ? t.lo - rng2 : t.lo - 2 * rng2
+        float zDir  = t.zz > 0 ? 1.0 : -1.0
+        f_zp(t, zpOn1, zpP1, zpC1, zBase, zDir, rng2)
+        f_zp(t, zpOn2, zpP2, zpC2, zBase, zDir, rng2)
+        f_zp(t, zpOn3, zpP3, zpC3, zBase, zDir, rng2)
+        f_zp(t, zpOn4, zpP4, zpC4, zBase, zDir, rng2)
+        f_zp(t, zpOn5, zpP5, zpC5, zBase, zDir, rng2)
+        f_zp(t, zpOn6, zpP6, zpC6, zBase, zDir, rng2)
+        if zpFillOn
+            float fa = zBase + zDir * rng2 * zpFillA / 100.0
+            float fb = zBase + zDir * rng2 * zpFillB / 100.0
+            t.zf := box.new(t.x1, math.max(fa, fb), bar_index, math.min(fa, fb), xloc = xloc.bar_index, border_color = color(na), bgcolor = color.new(zpFillC, zpFillOp))
+
+    t.zz
+
+// ======================= ALGORITHMIC LEVEL ==========================
+f_algoLn(TBR t, float px, string nm) =>
+    array.push(t.al, line.new(t.x1, px, bar_index, px, xloc = xloc.bar_index, color = color.new(alC, alOp), width = alW, style = f_sty(alSty)))
+    string lst = alTxV == "Top" ? label.style_label_down : alTxV == "Bottom" ? label.style_label_up : label.style_label_left
+    array.push(t.ab, label.new(bar_index, px, alTxOn ? nm + (alTxPx ? "  " + str.tostring(px, format.mintick) : "") : "", xloc = xloc.bar_index, style = lst, color = color(na), textcolor = color.new(alTxC, 0), size = alTxSz, text_formatting = (alBold ? text.format_bold : text.format_none) + (alItal ? text.format_italic : text.format_none)))
+
+f_algo(TBR t) =>
+    if not t.done and array.size(t.al) > 0
+        for i = 0 to array.size(t.al) - 1
+            line.delete(array.get(t.al, i))
+            label.delete(array.get(t.ab, i))
+        array.clear(t.al)
+        array.clear(t.ab)
+    if algoOn and t.done and array.size(t.al) == 0
+        float up = math.ceil(t.whi / algoInc - 0.000001) * algoInc
+        float dn = math.floor(t.wlo / algoInc + 0.000001) * algoInc
+        for i = 0 to algoN
+            if algoUp
+                f_algoLn(t, up + algoStp * i, alTx + (i == 0 ? "" : " +" + str.tostring(algoStp * i)))
+            if algoDn
+                f_algoLn(t, dn - algoStp * i, alTx + (i == 0 ? "" : " -" + str.tostring(algoStp * i)))
+    if array.size(t.al) > 0
+        for i = 0 to array.size(t.al) - 1
+            line.set_x2(array.get(t.al, i), bar_index)
+            label.set_x(array.get(t.ab, i), alTxH == "Left" ? t.x1 : alTxH == "Center" ? math.round((t.x1 + bar_index) / 2) : bar_index + alOff)
+    array.size(t.al)
+
+msg1 = f_process(t1, s1On, s1Sess, f_sMin(s1Sess), f_eMin(s1Sess), ltfOK, ltfH, ltfL, ltfO, ltfC, ltfT, ltfWH, ltfWL)
+msg2 = f_process(t2, s2On, s2Sess, f_sMin(s2Sess), f_eMin(s2Sess), ltfOK, ltfH, ltfL, ltfO, ltfC, ltfT, ltfWH, ltfWL)
+msg3 = f_process(t3, s3On, s3Sess, f_sMin(s3Sess), f_eMin(s3Sess), ltfOK, ltfH, ltfL, ltfO, ltfC, ltfT, ltfWH, ltfWL)
+f_prune(t1)
+f_prune(t2)
+f_prune(t3)
+f_zone(t1)
+f_zone(t2)
+f_zone(t3)
+f_algo(t1)
+f_algo(t2)
+f_algo(t3)
+if alOn and msg1 != ""
+    alert(msg1, alert.freq_once_per_bar_close)
+if alOn and msg2 != ""
+    alert(msg2, alert.freq_once_per_bar_close)
+if alOn and msg3 != ""
+    alert(msg3, alert.freq_once_per_bar_close)
+
+// ------------------- axis price labels ------------------
+plot(axisLbl and s1On and t1.done ? t1.hi  : na, "LDN high", f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s1On and t1.done ? t1.lo  : na, "LDN low",  f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s1On and t1.done and showEQ ? t1.lo + (t1.hi - t1.lo) / 2 : na, "LDN EQ", f_op(eC, eOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s2On and t2.done ? t2.hi  : na, "NY high",  f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s2On and t2.done ? t2.lo  : na, "NY low",   f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s2On and t2.done and showEQ ? t2.lo + (t2.hi - t2.lo) / 2 : na, "NY EQ", f_op(eC, eOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s3On and t3.done ? t3.hi  : na, "ASIA high", f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s3On and t3.done ? t3.lo  : na, "ASIA low",  f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)
+plot(axisLbl and s3On and t3.done and showEQ ? t3.lo + (t3.hi - t3.lo) / 2 : na, "ASIA EQ", f_op(eC, eOp), 1, plot.style_linebr, display = display.price_scale)
+
+// ================================ PANEL ======================================
+f_row(TBR t, int r) =>
+    string side = t.dir == 1 ? "LONG (low taken, target high)" : t.dir == -1 ? "SHORT (high taken, target low)" : t.done ? "waiting for a sweep" : "no range yet"
+    string models = (t.m1 ? "M1 " : "") + (t.m2 ? "M2 " : "") + (t.m3 ? "M3" : "")
+    table.cell(pnl, 0, r,   t.nm, text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC, text_halign = text.align_left)
+    table.cell(pnl, 1, r,   t.done ? str.tostring(t.lo, format.mintick) + " / " + str.tostring(t.hi, format.mintick) : "-", text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 2, r,   side, text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 3, r,   models == "" ? "-" : models, text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 4, r,   str.tostring(t.conf) + "/3", text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 5, r,   t.tgtHit ? "target reached" : na(t.entry) ? "-" : "entry " + str.tostring(t.entry, format.mintick) + "  stop " + str.tostring(t.stop, format.mintick), text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+
+if barstate.islast and pnlOn
+    pos = pnlPos == "Top left" ? position.top_left : pnlPos == "Bottom right" ? position.bottom_right : pnlPos == "Bottom left" ? position.bottom_left : pnlPos == "Middle right" ? position.middle_right : position.top_right
+    pnl := table.new(pos, 6, 4, border_width = 1)
+    table.cell(pnl, 0, 0, "RANGE",   text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC, text_halign = text.align_left)
+    table.cell(pnl, 1, 0, "LOW / HIGH", text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 2, 0, "STATE",   text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 3, 0, "MODELS",  text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 4, 0, "CONF",    text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    table.cell(pnl, 5, 0, "ENTRY / STOP", text_color = pnlTxtC, text_size = pnlSz, bgcolor = pnlBgC)
+    f_row(t1, 1)
+    f_row(t2, 2)
+    f_row(t3, 3)

@@ -1,11 +1,18 @@
 # TradingView Pine scripts for NQ / MNQ
 
-Three free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
+Four free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
 
 ## How to use one
 1. Click the script, then the copy button.
 2. In TradingView, open the Pine Editor and paste it in.
 3. Click **Add to chart**.
+
+## Guides: what to turn on and off
+Each script has its own short guide. Click to read it here.
+- [Time-Based Range](<How to use - Time-Based Range.md>)
+- [Valid BOS + Sweep + IFVG](<How to use - Valid BOS + Sweep + IFVG.md>)
+- [Q1-Q4 + Macro](<How to use - Q1-Q4 + Macro.md>)
+- [First Presented FVG](<How to use - First Presented FVG.md>)
 
 ## The scripts
 
@@ -18,7 +25,12 @@ Marks the first fair value gap that forms in each of four New York time windows:
 ### Valid BOS + Liquidity Sweeps SFP + Inverse FVG (Combined)
 Breaks of structure, valid pullbacks and protective levels, liquidity sweeps with volume, inverse fair value gaps, and the Unicorn pattern, in one indicator.
 
+### Time-Based Range - 3 Entry Models + SD
+Marks the high and low of three one-hour windows (1:12-2:12 AM, 8:12-9:12 AM and 6:12-7:12 PM New York), then one measurement from the range at a time, and three entry models. Made for a 5-minute chart.
+
 ## Credits and licenses
+The time-based ranges and the three entry models in the Time-Based Range script come from **Rauf**. Thank you, Rauf.
+
 The combined script includes other people's work, changed to fit:
 - **Lenny_Kiruthu**, "Multi Timeframe Break of Structure(BOS) & Market Structure Shift(MSS)", [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/)
 - **LuxAlgo**, Liquidity Sweeps and Inverse FVG portion, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
