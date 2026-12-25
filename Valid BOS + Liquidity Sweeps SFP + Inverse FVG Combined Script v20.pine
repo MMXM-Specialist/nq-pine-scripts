@@ -1,0 +1,2488 @@
+//@version=6
+// =============================================================================
+//  VALID BOS + LIQUIDITY SWEEPS SFP + INVERSE FVG (COMBINED SCRIPT)
+//
+//  PART 1   BOS / MSS lines, valid pullback and protective level
+//  PART 2   Liquidity sweeps with volume (SFP) and inverse fair value gaps
+//  PART 3   First fair value gap after a valid pullback, 25% / 50% retest
+//  PART 3B  Results table for PART 3
+//  PART 4   Unicorn: breaker block (1) with a fair value gap over it (2)
+//
+//  CREDITS AND LICENSES
+//  - BOS / MSS detection: from "Multi Timeframe Break of Structure(BOS) &
+//    Market Structure Shift(MSS)", (c) Lenny_Kiruthu, Mozilla Public License 2.0
+//    https://mozilla.org/MPL/2.0/   Modified: ported from Pine v5 to v6.
+//  - Liquidity Sweeps and Inverse FVG portion: (c) LuxAlgo, CC BY-NC-SA 4.0
+//    https://creativecommons.org/licenses/by-nc-sa/4.0/
+//    Modified: macro windows, volume confirmation, closed higher-timeframe bars.
+//  Because of the LuxAlgo license this script is NOT FOR SALE or commercial use.
+//  Keep these credits if you copy or change it.
+//
+//  Study and annotation tool. Not a trade signal and not financial advice.
+// =============================================================================
+indicator("Valid BOS + Liquidity Sweeps SFP + Inverse FVG Combined Script", shorttitle = "VBOS + SWEEP IFVG", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// PART 1 - VALID PULLBACK + VALID BOS
+
+type St
+    bool on
+    color c
+    int w
+    string s
+    bool px
+    string txt
+    color tc
+    int ts
+    bool b
+    bool i
+    string va
+    string ha
+
+type Sx
+    bool on
+    color c
+    int w
+    string s
+    bool px
+    string tB
+    string tM
+    bool tf
+    color tc
+    int ts
+    bool b
+    bool i
+    string va
+    string ha
+
+type Lv
+    line ln
+    label lb
+    int x1
+    float y
+
+GH = "0 - How much history to show"
+setupsN = input.int(10, "BOS / MSS lines to show (per timeframe)", minval = 1, maxval = 100, group = GH, tooltip = "How many past BOS / MSS lines stay on the chart for each timeframe. Older ones are removed.")
+protN   = input.int(10, "Protective lows / highs to show", minval = 1, maxval = 100, group = GH, tooltip = "1 = only the live protective level. 10 = the live one plus the 9 before it.")
+tagN    = input.int(10, "'Valid pullback', 'Valid BOS' and no-valid-pullback texts to show (each)", minval = 1, maxval = 100, group = GH)
+
+GA = "1 - BOS / MSS lines, timeframe A"
+aOn  = input.bool(true, "Show", group = GA)
+aCh  = input.bool(true, "Use the chart's timeframe", inline = "tf", group = GA)
+aTf  = input.timeframe("1", "or", inline = "tf", group = GA)
+aLen = input.int(7, "Swing length", minval = 1, group = GA, tooltip = "Pivot length (default 7): a swing high is the highest high of this many candles on each side.")
+aHL  = input.bool(false, "Use high / low for the break (off = the candle's close)", group = GA)
+aBos = input.bool(true, "Show BOS", inline = "bm", group = GA)
+aMss = input.bool(true, "Show MSS", inline = "bm", group = GA)
+aC  = input.color(color.gray, "Color", inline = "c", group = GA)
+aO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = GA)
+aW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = GA)
+aS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = GA)
+aP  = input.bool(false, "Price label: write the price under the text", group = GA)
+aTB = input.string("BOS", "Text - break of structure", inline = "x", group = GA)
+aTM = input.string("MSS", "structure shift", inline = "x", group = GA)
+aTF = input.bool(true, "Write the timeframe under the text", group = GA)
+aTC = input.color(color.gray, "Text color", inline = "t", group = GA)
+aTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = GA)
+aB  = input.bool(false, "Bold", inline = "f", group = GA)
+aI  = input.bool(false, "Italic", inline = "f", group = GA)
+aV  = input.string("Auto", "Vertical", options = ["Auto", "Top", "Middle", "Bottom"], inline = "a", group = GA, tooltip = "Auto = outside the break: above the line for a break up, below it for a break down.")
+aH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = GA)
+Sx sA = Sx.new(aOn, color.new(aC, 100 - aO), aW, aS, aP, aTB, aTM, aTF, aTC, aTS, aB, aI, aV, aH)
+
+GB = "2 - BOS / MSS lines, timeframe B"
+bOn  = input.bool(true, "Show", group = GB)
+bCh  = input.bool(false, "Use the chart's timeframe", inline = "tf", group = GB)
+bTf  = input.timeframe("5", "or", inline = "tf", group = GB)
+bLen = input.int(7, "Swing length", minval = 1, group = GB)
+bHL  = input.bool(false, "Use high / low for the break (off = the candle's close)", group = GB)
+bBos = input.bool(true, "Show BOS", inline = "bm", group = GB)
+bMss = input.bool(true, "Show MSS", inline = "bm", group = GB)
+bC  = input.color(#8FA3BF, "Color", inline = "c", group = GB)
+bO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = GB)
+bW  = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "s", group = GB)
+bS  = input.string("Solid", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = GB)
+bP  = input.bool(false, "Price label: write the price under the text", group = GB)
+bTB = input.string("BOS", "Text - break of structure", inline = "x", group = GB)
+bTM = input.string("MSS", "structure shift", inline = "x", group = GB)
+bTF = input.bool(true, "Write the timeframe under the text", group = GB)
+bTC = input.color(#8FA3BF, "Text color", inline = "t", group = GB)
+bTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = GB)
+bB  = input.bool(false, "Bold", inline = "f", group = GB)
+bI  = input.bool(false, "Italic", inline = "f", group = GB)
+bV  = input.string("Auto", "Vertical", options = ["Auto", "Top", "Middle", "Bottom"], inline = "a", group = GB)
+bH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = GB)
+Sx sB = Sx.new(bOn, color.new(bC, 100 - bO), bW, bS, bP, bTB, bTM, bTF, bTC, bTS, bB, bI, bV, bH)
+
+GC = "3 - BOS / MSS lines, timeframe C"
+cOn  = input.bool(false, "Show", group = GC)
+cCh  = input.bool(false, "Use the chart's timeframe", inline = "tf", group = GC)
+cTf  = input.timeframe("15", "or", inline = "tf", group = GC)
+cLen = input.int(7, "Swing length", minval = 1, group = GC)
+cHL  = input.bool(false, "Use high / low for the break (off = the candle's close)", group = GC)
+cBos = input.bool(true, "Show BOS", inline = "bm", group = GC)
+cMss = input.bool(true, "Show MSS", inline = "bm", group = GC)
+cC  = input.color(color.silver, "Color", inline = "c", group = GC)
+cO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = GC)
+cW  = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "s", group = GC)
+cS  = input.string("Dotted", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = GC)
+cP  = input.bool(false, "Price label: write the price under the text", group = GC)
+cTB = input.string("BOS", "Text - break of structure", inline = "x", group = GC)
+cTM = input.string("MSS", "structure shift", inline = "x", group = GC)
+cTF = input.bool(true, "Write the timeframe under the text", group = GC)
+cTC = input.color(color.silver, "Text color", inline = "t", group = GC)
+cTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = GC)
+cB  = input.bool(false, "Bold", inline = "f", group = GC)
+cI  = input.bool(false, "Italic", inline = "f", group = GC)
+cV  = input.string("Auto", "Vertical", options = ["Auto", "Top", "Middle", "Bottom"], inline = "a", group = GC)
+cH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = GC)
+Sx sC = Sx.new(cOn, color.new(cC, 100 - cO), cW, cS, cP, cTB, cTM, cTF, cTC, cTS, cB, cI, cV, cH)
+
+G0 = "4 - Valid pullback logic"
+vOn     = input.bool(true, "Run the valid pullback / protective level logic", group = G0)
+minBars = input.int(5, "Minimum bars in the pullback", minval = 1, group = G0, tooltip = "A pullback needs at least this many bars to be valid.")
+brkIn   = input.string("Close", "Recent high / low is broken by", options = ["Close", "Wick"], group = G0)
+swingIn = input.bool(true, "The previous high / low must be a real swing", group = G0)
+retIn   = input.string("Wick", "Pullback reaches the previous high / low by", options = ["Wick", "Close"], group = G0)
+flipIn  = input.string("Close", "Protective level is broken by", options = ["Wick", "Close"], group = G0)
+seedLen = input.int(5, "Pivot length, used only to start the first trend", minval = 1, group = G0)
+holdIn  = input.bool(true, "The previous high / low must HOLD: a close back through it cancels the pullback", group = G0, tooltip = "OFF = the old behaviour: the pullback may close any distance through the previous high / low.")
+holdTk  = input.int(4, "... close tolerance (ticks)", minval = 0, group = G0, tooltip = "Default 4 ticks.")
+exactIn = input.bool(true, "The retest must touch the exact line (the candle's range crosses the previous high / low)", group = G0, tooltip = "OFF = the old behaviour: any price at or beyond the previous high / low counts, by wick or close as set above.")
+cleanIn = input.int(0, "Bars that must stay off the level before the retest counts (0 = off)", minval = 0, maxval = 100, group = G0, tooltip = "Off by default here: it gives fewer signals.")
+confIn  = input.int(0, "Bars the new high / low must hold before the retest counts (0 = off)", minval = 0, maxval = 100, group = G0, tooltip = "Off by default here: it gives fewer signals.")
+oneIn   = input.bool(true, "ONE protective level: the orange line is the level that turns the structure", group = G0, tooltip = "ON = when a valid pullback confirms the protective level, that same level is the one whose break turns the trend. OFF = the v11 behaviour: the trend turns on a separate hidden level.")
+pbOnLvl = input.bool(true, "Write the valid pullback text on the retested level", group = G0, tooltip = "ON = the text sits on the previous high / low that was retested. OFF = on the pullback's own high / low, moving with it.")
+showPB = input.bool(true, "Write 'Valid pullback' at the pullback", group = G0)
+showVB = input.bool(true, "Write 'Valid BOS' at a break that had a valid pullback", group = G0)
+showNo = input.bool(true, "Tag a break that had NO valid pullback", group = G0)
+bullC  = input.color(color.lime, "Text color - bullish", inline = "lc", group = G0)
+bearC  = input.color(color.red, "bearish", inline = "lc", group = G0)
+noC    = input.color(color.gray, "not valid", inline = "lc", group = G0)
+txPB   = input.string("VALID PULLBACK", "Text - valid pullback", group = G0)
+txVB   = input.string("Valid BOS", "Text - valid BOS", group = G0)
+txNo   = input.string("no valid pullback", "Text - break without a valid pullback", group = G0)
+lS  = input.int(14, "Text size", minval = 6, maxval = 60, inline = "lf", group = G0)
+lB  = input.bool(false, "Bold", inline = "lf", group = G0)
+lI  = input.bool(false, "Italic", inline = "lf", group = G0)
+SW_A = "Swing structure - both directions (v15)"
+SW_B = "Trend following (v14 and older)"
+SW_C = "BOS / MSS levels, one direction at a time (v19)"
+swMode = input.string(SW_C, "How the script reads structure", options = [SW_C, SW_A, SW_B], group = G0, tooltip = "BOS / MSS levels = a valid pullback is ONLY the retest of a level that group 1 (BOS / MSS lines, timeframe A) marked as a BOS or MSS. The first break to get its retest locks in that direction; the other side is not acted on until the protective breaks. Swing structure = every broken swing low or swing high counts, whichever way the last one went. The retest of the broken level is the valid pullback. The protective is the high / low the breaking leg started from. Trend following = the v14 reading: only breaks in the direction of the current trend count.")
+swN    = input.int(3, "Swing structure: candles on each side that make a swing high / low", minval = 1, maxval = 50, group = G0, tooltip = "Default 3.")
+swRet  = input.int(3, "A retest counts from this many candles after the break (BOS / MSS levels and swing structure)", minval = 1, maxval = 100, group = G0, tooltip = "Default 3.")
+pbTxC  = input.color(#B2B5BE, "Valid pullback line: text color", group = G0)
+pbLnOn = input.bool(true, "Valid pullback: draw a horizontal line on the retested level, text on its right", group = G0, tooltip = "Needs 'Write the valid pullback text on the retested level' switched on.")
+pbLnC  = input.color(color.white, "Line color", inline = "pl1", group = G0)
+pbLnO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "pl1", group = G0)
+pbLnW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "pl2", group = G0)
+pbLnS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "pl2", group = G0)
+pbLnX  = input.int(3, "Line runs this many candles past the confirming candle", minval = 0, maxval = 200, group = G0)
+
+GP = "5 - Protective low / high line (walks with price)"
+pOn = input.bool(true, "Show", group = GP)
+pC  = input.color(color.yellow, "Color", inline = "c", group = GP)
+pO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = GP)
+pW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = GP)
+pS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = GP)
+pP  = input.bool(true, "Price label: write the price beside the text", group = GP)
+pT  = input.string("PROTECTIVE", "Text", group = GP)
+pTC = input.color(#B2B5BE, "Text color", inline = "t", group = GP)
+pTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = GP)
+pB  = input.bool(false, "Bold", inline = "f", group = GP)
+pI  = input.bool(false, "Italic", inline = "f", group = GP)
+pV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = GP)
+pH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = GP)
+St sPr = St.new(pOn, color.new(pC, 100 - pO), pW, pS, pP, pT, pTC, pTS, pB, pI, pV, pH)
+
+GX = "7 - Recent high / low line (live only)"
+xOn = input.bool(true, "Show", group = GX)
+xC  = input.color(color.aqua, "Color", inline = "c", group = GX)
+xO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = GX)
+xW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = GX)
+xS  = input.string("Dotted", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = GX)
+xP  = input.bool(true, "Price label: write the price beside the text", group = GX)
+xT  = input.string("RECENT", "Text", group = GX)
+xTC = input.color(color.aqua, "Text color", inline = "t", group = GX)
+xTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = GX)
+xB  = input.bool(false, "Bold", inline = "f", group = GX)
+xI  = input.bool(false, "Italic", inline = "f", group = GX)
+xV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = GX)
+xH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = GX)
+St sEx = St.new(xOn, color.new(xC, 100 - xO), xW, xS, xP, xT, xTC, xTS, xB, xI, xV, xH)
+
+f_ls(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+f_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+f_lsty(string va, string ha) => va == "Top" ? label.style_label_down : va == "Bottom" ? label.style_label_up : ha == "Left" ? label.style_label_right : ha == "Center" ? label.style_none : label.style_label_left
+
+f_tfs(string tf) =>
+    int sec = timeframe.in_seconds(tf)
+    sec < 60 ? str.tostring(sec) + "Sec" : sec < 3600 ? str.tostring(sec / 60) + "Min" : sec < 86400 ? str.tostring(sec / 3600) + "H" : sec == 86400 ? "D" : tf
+
+// BLOCK 1 - BOS / MSS   (detection (c) Lenny_Kiruthu, MPL 2.0)
+f_ms(float sh, float sl, int pivT, float pxHi, float pxLo) =>
+    var float prevHigh = na
+    var float prevLow = na
+    var int prevHighT = na
+    var int prevLowT = na
+    var bool highPresent = false
+    var bool lowPresent = false
+    var int prevType = 0
+    int evH = 0
+    int evL = 0
+    float lvH = na
+    float lvL = na
+    int tH = na
+    int tL = na
+    if not na(sh)
+        prevHigh := sh
+        prevHighT := pivT
+        highPresent := true
+    if not na(sl)
+        prevLow := sl
+        prevLowT := pivT
+        lowPresent := true
+    if pxHi > prevHigh and highPresent
+        highPresent := false
+        evH := prevType == 1 ? 1 : prevType == -1 ? 2 : 0
+        lvH := prevHigh
+        tH := prevHighT
+        prevType := 1
+    if pxLo < prevLow and lowPresent
+        lowPresent := false
+        evL := prevType == -1 ? 1 : prevType == 1 ? 2 : 0
+        lvL := prevLow
+        tL := prevLowT
+        prevType := -1
+    [evH, lvH, tH, evL, lvL, tL]
+
+method draw(Sx s, array<Lv> arr, int ev, int dir, float lvl, int t0, string tfTxt) =>
+    if s.on and (ev == 1 or ev == 2) and not na(lvl) and not na(t0)
+        line ln = line.new(t0, lvl, time, lvl, xloc = xloc.bar_time, color = s.c, width = s.w, style = f_ls(s.s))
+        string t = (ev == 1 ? s.tB : s.tM) + (s.tf ? "\n" + tfTxt : "") + (s.px ? "\n" + str.tostring(lvl, format.mintick) : "")
+        bool above = s.va == "Top" or (s.va == "Auto" and dir > 0)
+        int x = s.ha == "Left" ? t0 : s.ha == "Right" ? time : int((t0 + time) / 2)
+        label lb = na
+        if t != ""
+            lb := label.new(x, lvl, t, xloc = xloc.bar_time, style = s.va == "Middle" ? label.style_none : above ? label.style_label_down : label.style_label_up, color = color(na), textcolor = s.tc, size = s.ts, text_formatting = f_fmt(s.b, s.i))
+        arr.push(Lv.new(ln, lb, t0, lvl))
+        while arr.size() > setupsN
+            Lv old = arr.shift()
+            line.delete(old.ln)
+            label.delete(old.lb)
+
+var array<Lv> arrA = array.new<Lv>()
+var array<Lv> arrB = array.new<Lv>()
+var array<Lv> arrC = array.new<Lv>()
+
+string tfA = aCh ? timeframe.period : aTf
+string tfB = bCh ? timeframe.period : bTf
+string tfC = cCh ? timeframe.period : cTf
+bool okA = aOn and timeframe.in_seconds(tfA) >= timeframe.in_seconds()
+bool okB = bOn and timeframe.in_seconds(tfB) >= timeframe.in_seconds()
+bool okC = cOn and timeframe.in_seconds(tfC) >= timeframe.in_seconds()
+
+[shA, slA, ptA] = request.security(syminfo.tickerid, tfA, [ta.pivothigh(high, aLen, aLen), ta.pivotlow(low, aLen, aLen), time[aLen]], gaps = barmerge.gaps_on)
+[shB, slB, ptB] = request.security(syminfo.tickerid, tfB, [ta.pivothigh(high, bLen, bLen), ta.pivotlow(low, bLen, bLen), time[bLen]], gaps = barmerge.gaps_on)
+[shC, slC, ptC] = request.security(syminfo.tickerid, tfC, [ta.pivothigh(high, cLen, cLen), ta.pivotlow(low, cLen, cLen), time[cLen]], gaps = barmerge.gaps_on)
+float hiA = request.security(syminfo.tickerid, tfA, aHL ? high : close)
+float loA = request.security(syminfo.tickerid, tfA, aHL ? low : close)
+float hiB = request.security(syminfo.tickerid, tfB, bHL ? high : close)
+float loB = request.security(syminfo.tickerid, tfB, bHL ? low : close)
+float hiC = request.security(syminfo.tickerid, tfC, cHL ? high : close)
+float loC = request.security(syminfo.tickerid, tfC, cHL ? low : close)
+
+[aEH, aLH, aTH, aEL, aLL, aTL] = f_ms(shA, slA, ptA, hiA, loA)
+[bEH, bLH, bTH, bEL, bLL, bTL] = f_ms(shB, slB, ptB, hiB, loB)
+[cEH, cLH, cTH, cEL, cLL, cTL] = f_ms(shC, slC, ptC, hiC, loC)
+
+f_keep(int ev, bool bos, bool mss) => ev == 1 and bos ? 1 : ev == 2 and mss ? 2 : 0
+if okA
+    sA.draw(arrA, f_keep(aEH, aBos, aMss), 1, aLH, aTH, f_tfs(tfA))
+    sA.draw(arrA, f_keep(aEL, aBos, aMss), -1, aLL, aTL, f_tfs(tfA))
+if okB
+    sB.draw(arrB, f_keep(bEH, bBos, bMss), 1, bLH, bTH, f_tfs(tfB))
+    sB.draw(arrB, f_keep(bEL, bBos, bMss), -1, bLL, bTL, f_tfs(tfB))
+if okC
+    sC.draw(arrC, f_keep(cEH, cBos, cMss), 1, cLH, cTH, f_tfs(tfC))
+    sC.draw(arrC, f_keep(cEL, cBos, cMss), -1, cLL, cTL, f_tfs(tfC))
+
+// BLOCK 2 - VALID PULLBACK / PROTECTIVE LEVEL
+f_struct(int minB, bool retW, bool brkW, bool flipW, int seed, bool swingReq, bool holdOn, float holdTol, bool exactT, int cleanN, int confN, bool oneProt) =>
+    var int   tr      = 0
+    var float prevLvl = na
+    var float prot    = na
+    var float ext     = na
+    var int   extBar  = na
+    var float pb      = na
+    var int   pbT     = na
+    var bool  touched = false
+    var bool  valid   = false
+    var bool  failed  = false
+    var int   cleanB  = 0
+    var int   extT    = na
+    var float legLv   = na
+    var int   legT    = na
+    int ev = 0
+    int dir = 0
+    float lvl = na
+    float ph = ta.pivothigh(seed, seed)
+    float pl = ta.pivotlow(seed, seed)
+    var float lastPH = na
+    var float lastPL = na
+    if not na(ph)
+        lastPH := ph
+    if not na(pl)
+        lastPL := pl
+    if tr == 0
+        if not na(lastPH) and not na(lastPL)
+            if close > lastPH
+                tr := 1
+                prevLvl := lastPH
+                prot := lastPL
+                legLv := lastPL
+                legT := time
+                ext := high
+                extBar := bar_index
+            else if close < lastPL
+                tr := -1
+                prevLvl := lastPL
+                prot := lastPH
+                legLv := lastPH
+                legT := time
+                ext := low
+                extBar := bar_index
+    else
+        float s  = tr
+        float H  = tr > 0 ? high : -low
+        float L  = tr > 0 ? low : -high
+        float C  = s * close
+        float mE = s * ext
+        float mP = s * prevLvl
+        float mR = s * prot
+        if (flipW ? L : C) < mR
+            ev := 2
+            lvl := prot
+            float oldProt = prot
+            legLv := ext
+            legT := extT
+            failed := false
+            cleanB := 0
+            prot := ext
+            prevLvl := oldProt
+            tr := -tr
+            dir := tr
+            ext := tr > 0 ? high : low
+            extBar := bar_index
+            pb := na
+            touched := false
+            valid := false
+        else if (brkW ? H : C) > mE
+            bool swing = bar_index - extBar >= minB
+            if not na(pb) and (not swingReq or swing or valid)
+                legLv := pb
+                legT := pbT
+            failed := false
+            cleanB := 0
+            if valid
+                ev := 1
+                dir := tr
+                lvl := tr > 0 ? high : low
+                if not oneProt
+                    prot := pb
+            else if swing
+                ev := 4
+                dir := tr
+                lvl := tr > 0 ? high : low
+            if not swingReq or swing or valid
+                prevLvl := ext
+            ext := tr > 0 ? high : low
+            extBar := bar_index
+            pb := na
+            touched := false
+            valid := false
+        else
+            if H > mE
+                ext := tr > 0 ? high : low
+            if na(pb) or L < s * pb
+                pb := tr > 0 ? low : high
+                pbT := time
+            bool touchNow = exactT ? (L <= mP and H >= mP) : ((retW ? L : C) <= mP)
+            if holdOn and not failed and C < mP - holdTol
+                failed := true
+                touched := false
+                if valid
+                    valid := false
+                    ev := 5
+                    dir := tr
+            if touchNow and not failed and (cleanN == 0 or cleanB >= cleanN) and (confN == 0 or bar_index - extBar >= confN)
+                touched := true
+            cleanB := touchNow ? 0 : cleanB + 1
+            if not valid and not failed and touched and bar_index - extBar >= minB
+                valid := true
+                ev := 3
+                dir := tr
+                if oneProt and not na(legLv)
+                    prot := legLv
+    if na(ext[1]) or ext != ext[1]
+        extT := time
+    [tr, ev, dir, lvl, prot, prevLvl, ext, pb, pbT, valid, legLv, legT]
+
+f_sw(int n, bool brkW, int minRet, bool protW) =>
+    var int   tr      = 0
+    var float prevLvl = na
+    var float prot    = na
+    var int   protT   = na
+    var float ext     = na
+    var float pb      = na
+    var int   pbT     = na
+    var bool  valid   = false
+    var int   brkBar  = na
+    var float aPH     = na
+    var int   aPHb    = na
+    var float aPL     = na
+    var int   aPLb    = na
+    int ev = 0
+    int dir = 0
+    float lvl = na
+    float ph = ta.pivothigh(n, n)
+    float pl = ta.pivotlow(n, n)
+    if not na(ph)
+        aPH := ph
+        aPHb := bar_index - n
+    if not na(pl)
+        aPL := pl
+        aPLb := bar_index - n
+    if tr != 0 and not na(prot)
+        bool gone = tr > 0 ? (protW ? low : close) < prot : (protW ? high : close) > prot
+        if gone
+            ev := 2
+            dir := -tr
+            lvl := prot
+            tr := 0
+            valid := false
+    bool dn = not na(aPL) and (brkW ? low : close) < aPL
+    bool up = not na(aPH) and (brkW ? high : close) > aPH
+    if dn and up
+        dn := false
+        up := false
+    if dn or up
+        int d = dn ? -1 : 1
+        if tr == d and ev == 0
+            ev := valid ? 1 : 4
+            dir := d
+            lvl := dn ? low : high
+        float lv = dn ? aPL : aPH
+        int b0 = dn ? aPLb : aPHb
+        float o = dn ? high : low
+        int oT = time
+        int back = math.min(bar_index - b0, 600)
+        if back >= 1
+            for i = 1 to back
+                if dn ? high[i] > o : low[i] < o
+                    o := dn ? high[i] : low[i]
+                    oT := time[i]
+        if dn
+            aPL := na
+        else
+            aPH := na
+        tr := d
+        prevLvl := lv
+        prot := o
+        protT := oT
+        ext := dn ? low : high
+        valid := false
+        brkBar := bar_index
+        pb := na
+        pbT := na
+    else if tr != 0
+        if tr > 0 ? high > ext : low < ext
+            ext := tr > 0 ? high : low
+        if na(pb) or (tr > 0 ? low < pb : high > pb)
+            pb := tr > 0 ? low : high
+            pbT := time
+        if not valid and bar_index - brkBar >= minRet and (tr > 0 ? low <= prevLvl : high >= prevLvl)
+            valid := true
+            ev := 3
+            dir := tr
+    [tr, ev, dir, lvl, prot, prevLvl, ext, pb, pbT, valid, prot, protT]
+
+[a_tr, a_ev, a_dir, a_lvl, a_prot, a_prevLvl, a_ext, a_pb, a_pbT, a_valid, a_legLv, a_legT] = f_struct(minBars, retIn == "Wick", brkIn == "Wick", flipIn == "Wick", seedLen, swingIn, holdIn, holdTk * syminfo.mintick, exactIn, cleanIn, confIn, oneIn)
+[b_tr, b_ev, b_dir, b_lvl, b_prot, b_prevLvl, b_ext, b_pb, b_pbT, b_valid, b_legLv, b_legT] = f_sw(swN, brkIn == "Wick", swRet, flipIn == "Wick")
+
+f_bs(int evH, float lvH, int tH, int evL, float lvL, int tL, int minRet, bool protW) =>
+    var int   tr    = 0
+    var bool  valid = false
+    var float prot  = na
+    var int   protT = na
+    var float lvC   = na
+    var float ext   = na
+    var float pb    = na
+    var int   pbT   = na
+    var float uLv   = na
+    var float uPr   = na
+    var int   uPT   = na
+    var int   uBar  = na
+    var float dLv   = na
+    var float dPr   = na
+    var int   dPT   = na
+    var int   dBar  = na
+    int ev = 0
+    int dir = 0
+    float lvl = na
+    if tr != 0 and not na(prot)
+        bool gone = tr > 0 ? (protW ? low : close) < prot : (protW ? high : close) > prot
+        if gone
+            ev := 2
+            dir := -tr
+            lvl := prot
+            tr := 0
+            valid := false
+    if evH > 0 and not na(lvH) and not na(tH)
+        float o = low
+        int oT = time
+        int i = 1
+        while i <= 699 and i <= bar_index and time[i] >= tH
+            if low[i] < o
+                o := low[i]
+                oT := time[i]
+            i += 1
+        if tr == 1 and ev == 0
+            ev := valid ? 1 : 4
+            dir := 1
+            lvl := high
+            valid := false
+        uLv := lvH
+        uPr := o
+        uPT := oT
+        uBar := bar_index
+    if evL > 0 and not na(lvL) and not na(tL)
+        float o2 = high
+        int oT2 = time
+        int j = 1
+        while j <= 699 and j <= bar_index and time[j] >= tL
+            if high[j] > o2
+                o2 := high[j]
+                oT2 := time[j]
+            j += 1
+        if tr == -1 and ev == 0
+            ev := valid ? 1 : 4
+            dir := -1
+            lvl := low
+            valid := false
+        dLv := lvL
+        dPr := o2
+        dPT := oT2
+        dBar := bar_index
+    if not na(uLv) and close < uPr
+        uLv := na
+    if not na(dLv) and close > dPr
+        dLv := na
+    bool uHit = not na(uLv) and bar_index - uBar >= minRet and low <= uLv and tr != -1
+    bool dHit = not na(dLv) and bar_index - dBar >= minRet and high >= dLv and tr != 1
+    if uHit and dHit
+        if uBar >= dBar
+            dHit := false
+        else
+            uHit := false
+    if ev != 1 and ev != 4
+        if uHit
+            tr := 1
+            valid := true
+            ev := 3
+            dir := 1
+            prot := uPr
+            protT := uPT
+            lvC := uLv
+            uLv := na
+            ext := high
+            pb := low
+            pbT := time
+        else if dHit
+            tr := -1
+            valid := true
+            ev := 3
+            dir := -1
+            prot := dPr
+            protT := dPT
+            lvC := dLv
+            dLv := na
+            ext := low
+            pb := high
+            pbT := time
+    if tr != 0 and ev != 3
+        if tr > 0 ? high > ext : low < ext
+            ext := tr > 0 ? high : low
+        if valid and (tr > 0 ? low < pb : high > pb)
+            pb := tr > 0 ? low : high
+            pbT := time
+    [tr, ev, dir, lvl, prot, lvC, ext, pb, pbT, valid, prot, protT]
+
+[c_tr, c_ev, c_dir, c_lvl, c_prot, c_prevLvl, c_ext, c_pb, c_pbT, c_valid, c_legLv, c_legT] = f_bs(aEH, aLH, aTH, aEL, aLL, aTL, swRet, flipIn == "Wick")
+bool  bsOn    = swMode == SW_C
+bool  swOn    = swMode == SW_A
+int   tr      = bsOn ? c_tr : swOn ? b_tr : a_tr
+int   ev      = bsOn ? c_ev : swOn ? b_ev : a_ev
+int   dir     = bsOn ? c_dir : swOn ? b_dir : a_dir
+float lvl     = bsOn ? c_lvl : swOn ? b_lvl : a_lvl
+float prot    = bsOn ? c_prot : swOn ? b_prot : a_prot
+float prevLvl = bsOn ? c_prevLvl : swOn ? b_prevLvl : a_prevLvl
+float ext     = bsOn ? c_ext : swOn ? b_ext : a_ext
+float pb      = bsOn ? c_pb : swOn ? b_pb : a_pb
+int   pbT     = bsOn ? c_pbT : swOn ? b_pbT : a_pbT
+bool  valid   = bsOn ? c_valid : swOn ? b_valid : a_valid
+float legLv   = bsOn ? c_legLv : swOn ? b_legLv : a_legLv
+int   legT    = bsOn ? c_legT : swOn ? b_legT : a_legT
+
+var float protS = na
+var int   protT = na
+bool protExt = false
+if ev == 3
+    protS := legLv
+    protT := legT
+else if ev == 2 or ev == 5 or (swOn and (tr != tr[1] or ev == 1 or ev == 4))
+    protS := na
+
+var array<label> pbTags = array.new<label>()
+var array<label> vbTags = array.new<label>()
+var array<label> noTags = array.new<label>()
+f_tag(array<label> arr, int x, float y, string t, color c, bool below) =>
+    label lb = label.new(x, y, t, xloc = xloc.bar_time, style = below ? label.style_label_up : label.style_label_down, color = color(na), textcolor = c, size = lS, text_formatting = f_fmt(lB, lI))
+    arr.push(lb)
+    while arr.size() > tagN
+        label.delete(arr.shift())
+    lb
+
+var label pbLab = na
+var line pbLn = na
+var array<line> pbLines = array.new<line>()
+if vOn and ev == 3 and showPB
+    if pbOnLvl and pbLnOn
+        int pbX0 = time
+        int pbLook = math.min(bar_index, 600)
+        if pbLook >= 1
+            for i = 1 to pbLook
+                if (dir > 0 ? high[i] : low[i]) == prevLvl
+                    pbX0 := time[i]
+                    break
+        int pbX1 = time + pbLnX * timeframe.in_seconds() * 1000
+        pbLn := line.new(pbX0, prevLvl, pbX1, prevLvl, xloc = xloc.bar_time, color = color.new(pbLnC, 100 - pbLnO), width = pbLnW, style = f_ls(pbLnS))
+        pbLines.push(pbLn)
+        while pbLines.size() > tagN
+            line.delete(pbLines.shift())
+        pbLab := label.new(pbX1, prevLvl, txPB, xloc = xloc.bar_time, style = label.style_label_left, color = color(na), textcolor = pbTxC, size = lS, text_formatting = f_fmt(lB, lI))
+        pbTags.push(pbLab)
+        while pbTags.size() > tagN
+            label.delete(pbTags.shift())
+    else if pbOnLvl
+        pbLab := f_tag(pbTags, time, prevLvl, txPB, dir > 0 ? bullC : bearC, dir > 0)
+    else
+        pbLab := f_tag(pbTags, pbT, pb, txPB, dir > 0 ? bullC : bearC, dir > 0)
+else if vOn and valid and pbOnLvl and pbLnOn and not na(pbLn) and not na(pbLab)
+    pbLn.set_x2(time + pbLnX * timeframe.in_seconds() * 1000)
+    pbLab.set_x(time + pbLnX * timeframe.in_seconds() * 1000)
+else if vOn and valid and not pbOnLvl and not na(pbLab) and not na(pb)
+    pbLab.set_xy(pbT, pb)
+if oneIn and ev == 2 and valid[1] and not na(pbLab)
+    label.delete(pbLab)
+    line.delete(pbLn)
+if ev == 5 and not na(pbLab)
+    label.delete(pbLab)
+    line.delete(pbLn)
+if ev == 1 or ev == 2 or ev == 4 or ev == 5
+    pbLab := na
+    pbLn := na
+if vOn and ev == 1 and showVB
+    f_tag(vbTags, time, lvl, txVB, dir > 0 ? bullC : bearC, dir < 0)
+if vOn and ev == 4 and showNo
+    f_tag(noTags, time, lvl, txNo, noC, dir < 0)
+
+method mk(St s, float y) =>
+    Lv v = Lv.new(na, na, time, y)
+    if s.on and not na(y)
+        v.ln := line.new(time, y, time, y, xloc = xloc.bar_time, color = s.c, width = s.w, style = f_ls(s.s))
+        string t = s.txt + (s.px ? (s.txt == "" ? "" : "  ") + str.tostring(y, format.mintick) : "")
+        if t != ""
+            v.lb := label.new(time, y, t, xloc = xloc.bar_time, style = f_lsty(s.va, s.ha), color = color(na), textcolor = s.tc, size = s.ts, text_formatting = f_fmt(s.b, s.i))
+    v
+
+method walk(Lv v, St s) =>
+    if not na(v)
+        if not na(v.ln)
+            v.ln.set_x2(time)
+        if not na(v.lb)
+            v.lb.set_x(s.ha == "Left" ? v.x1 : s.ha == "Center" ? int((v.x1 + time) / 2) : time)
+
+f_level(Lv v, St s, float y) =>
+    Lv r = v
+    if not na(y) and (na(v) or v.y != y)
+        if not na(v)
+            line.delete(v.ln)
+            label.delete(v.lb)
+        r := s.mk(y)
+    r
+
+var array<Lv> protHist = array.new<Lv>()
+f_prot(Lv v, St s, float y) =>
+    Lv r = v
+    if not na(y) and (na(v) or v.y != y)
+        r := s.mk(y)
+        protHist.push(r)
+        while protHist.size() > protN
+            Lv old = protHist.shift()
+            line.delete(old.ln)
+            label.delete(old.lb)
+    r
+
+var Lv vPr = na
+var Lv vEx = na
+if vOn and tr != 0
+    if protExt and not na(vPr)
+        line.delete(vPr.ln)
+        label.delete(vPr.lb)
+        if protHist.size() > 0
+            protHist.pop()
+        vPr := na
+    vPr := f_prot(vPr, sPr, protS)
+    if not na(vPr) and not na(protS) and not na(protT) and vPr.y == protS and vPr.x1 != protT
+        if not na(vPr.ln)
+            vPr.ln.set_x1(protT)
+        vPr.x1 := protT
+    vEx := f_level(vEx, sEx, ext)
+    if not na(protS)
+        vPr.walk(sPr)
+    vEx.walk(sEx)
+
+alertcondition(okA and aEH == 1, "BOS up - timeframe A", "Bullish BOS, timeframe A")
+alertcondition(okA and aEL == 1, "BOS down - timeframe A", "Bearish BOS, timeframe A")
+alertcondition(okA and aEH == 2, "MSS up - timeframe A", "Bullish MSS, timeframe A")
+alertcondition(okA and aEL == 2, "MSS down - timeframe A", "Bearish MSS, timeframe A")
+alertcondition(okB and bEH == 1, "BOS up - timeframe B", "Bullish BOS, timeframe B")
+alertcondition(okB and bEL == 1, "BOS down - timeframe B", "Bearish BOS, timeframe B")
+alertcondition(okB and bEH == 2, "MSS up - timeframe B", "Bullish MSS, timeframe B")
+alertcondition(okB and bEL == 2, "MSS down - timeframe B", "Bearish MSS, timeframe B")
+alertcondition(okC and cEH == 1, "BOS up - timeframe C", "Bullish BOS, timeframe C")
+alertcondition(okC and cEL == 1, "BOS down - timeframe C", "Bearish BOS, timeframe C")
+alertcondition(okC and cEH == 2, "MSS up - timeframe C", "Bullish MSS, timeframe C")
+alertcondition(okC and cEL == 2, "MSS down - timeframe C", "Bearish MSS, timeframe C")
+alertcondition(vOn and ev == 3 and dir > 0, "Valid pullback (bullish)", "Valid pullback - the previous high was retested")
+alertcondition(vOn and ev == 3 and dir < 0, "Valid pullback (bearish)", "Valid pullback - the previous low was retested")
+alertcondition(vOn and ev == 1, "Valid BOS ", "A break that had a valid pullback")
+alertcondition(vOn and ev == 2, "Protective level broken ", "The protective low / high was broken")
+alertcondition(vOn and ev == 4, "Break without a valid pullback ", "The recent high / low broke without a valid pullback")
+
+// PART 2 - LIQUIDITY SWEEPS SFP VOLUME + INVERSE FVG
+
+TZ = "America/New_York"
+
+string G_SWEEP  = "Liquidity Sweeps"
+string G_SFP    = "SFP Tag - Volume Confirmation (time-of-day normalised)"
+string G_QUAL   = "SFP Tag - Sweep Quality"
+string G_WIN    = "SFP Tag - Trading Windows (ET)"
+string G_IFVG   = "Inverse Fair Value Gaps"
+string G_LEVELS = "FVG Levels (25%, 50%, 75%)"
+string G_HTF    = "Higher Timeframe FVG/IFVG"
+string G_TREND  = "Trend Filter"
+string G_STYLE  = "Style"
+string G_MACRO  = "ICT Macro Settings"
+
+lenSweep  = input.int(8, "Swing Length", minval = 1, group = G_SWEEP, tooltip = "Bars each side required to confirm a pivot. Measured calibration on NQ was 8. The original liquidity script shipped 5; 8 produces fewer, cleaner pivots.")
+promWin   = input.int(48, "Pivot must also be the extreme of the last N bars", minval = 0, group = G_SWEEP, tooltip = "A bar can be a local high over a few bars either side and still sit well below a bigger high close by - sweeping it looks random because structurally it is. Measured on NQ 5m 2024-2026: with this off, the swept level sat a MEDIAN of 1.16x ATR BELOW the highest point within 20 bars of it. 48 brings it above. 0 turns the filter off. Only affects the SFP tag, never which sweeps are drawn.")
+confirmOnly = input.bool(true, "Confirm sweeps on bar close only", group = G_SWEEP, tooltip = "ON: a sweep registers only when the bar has closed, which is how the SFP rules are written and removes intrabar repaint. OFF: original behaviour, sweeps latch intrabar.")
+optSweep  = input.string("Only Wicks", "Sweep Options", options = ["Only Wicks", "Only Outbreaks & Retest", "Wicks + Outbreaks & Retest"], group = G_SWEEP)
+extendSwp = input.bool(true, "Extend Sweep Area", group = G_SWEEP)
+maxBSwp   = input.int(300, "Max Bars", minval = 1, maxval = 5000, group = G_SWEEP)
+maxSweeps = input.int(5, "Max Sweeps to Display (BSL/SSL)", minval = 1, maxval = 100, group = G_SWEEP)
+
+slotDaysInput    = input.int(10, "Sessions in the same-time average", minval = 2, maxval = 60, tooltip = "How many prior sessions build the baseline for each minute of the day.", group = G_SFP)
+minSlotDaysInput = input.int(5, "Sessions required before trusting it", minval = 1, maxval = 60, tooltip = "No SFP tag appears until this minute of the day has this many sessions behind it. Stops a cold chart tagging on nothing.", group = G_SFP)
+rvolInput        = input.float(1.2, "Minimum relative volume to tag SFP", minval = 0.1, step = 0.1, tooltip = "Multiple of the same-time average. Measured on NQ 5m, 2024-2026: a real swept-and-reclaimed level runs a MEDIAN of 1.11x, p75 1.49x. Once time of day is normalised out, sweeps do not come with a dramatic volume spike. 1.2 = a tag every 1.7 days, 1.4 = every 2.6 days, 1.8 = every 6.9 days.", group = G_SFP)
+showRvolAll      = input.bool(true, "Print relative volume on EVERY sweep", tooltip = "This is the measurement. Every sweep the engine finds prints its relative volume, tagged or not, so you can see what each one actually carried.", group = G_SFP)
+
+useQuality       = input.bool(true, "Apply sweep-quality gates to the SFP tag", group = G_QUAL, tooltip = "OFF: volume and window alone decide the tag. Sweeps are always drawn either way.")
+minSweepAtrInput = input.float(0.10, "Minimum sweep depth (x ATR14)", minval = 0.0, step = 0.05, tooltip = "How far past the pivot price must trade. Stops a one-tick poke being tagged.", group = G_QUAL)
+maxSweepAtrInput = input.float(1.00, "Maximum sweep depth (x ATR14)", minval = 0.1, step = 0.1, tooltip = "Past this the move is an expansion through the level, not a failure at it.", group = G_QUAL)
+rejectFracInput  = input.float(33, "Rejection wick, % of bar range", minval = 0, maxval = 100, step = 1, tooltip = "A bearish sweep must close in the lower part of its own range. Measured median on real sweeps is 53%, so 50 cuts half of them. 33 keeps the body of the distribution.", group = G_QUAL)
+
+useWindows      = input.bool(true, "Only tag SFP inside a trading window", group = G_WIN)
+useLondonInput  = input.bool(true,  "London  02:00-05:00", group = G_WIN)
+sessLondonInput = input.session("0200-0500", "London window", group = G_WIN)
+useNYPMInput    = input.bool(true,  "NY PM  13:00-16:00", group = G_WIN)
+sessNYPMInput   = input.session("1300-1600", "NY PM window", group = G_WIN)
+useAsiaInput    = input.bool(true,  "Asia  19:00-21:00", group = G_WIN, tooltip = "Entries only. The 18:00-19:00 marking hour is blocked in code and cannot be re-enabled here.")
+sessAsiaInput   = input.session("1900-2100", "Asia window", group = G_WIN)
+useNYAMInput    = input.bool(false, "NY AM  08:30-11:00  (observation only)", group = G_WIN, tooltip = "Off by default.")
+sessNYAMInput   = input.session("0830-1100", "NY AM window", group = G_WIN)
+
+atrLen       = input.int(14, "ATR Length", minval = 1, group = G_IFVG)
+volMult      = input.float(0.5, "Volatility Filter (ATR Multiplier)", minval = 0, step = 0.1, group = G_IFVG, tooltip = "Minimum gap size relative to ATR to consider an FVG.")
+showFVG      = input.bool(true, "Show Original FVGs", group = G_IFVG, tooltip = "Display regular FVGs before they are inverted.")
+showLastNFvg = input.int(2, "Show Last N FVGs Only", minval = 1, maxval = 20, group = G_IFVG, tooltip = "Display only the most recent N FVGs created during macro times. Set to 2 for last 2 only.")
+maxIFVGs     = input.int(10, "Max IFVGs to Display", minval = 1, maxval = 100, group = G_IFVG)
+fvgVP        = input.bool(false, "Only show an FVG when the impulse comes from a valid pullback (PART 1)", group = G_IFVG, tooltip = "OFF = every gap is marked, as before. ON = a gap is only marked when PART 1 has a valid pullback in the same direction. Needs 'Run the valid pullback / protective level logic' switched on in PART 1.")
+bool vpBullNow = vOn and tr > 0 and (valid or ev == 1)
+bool vpBearNow = vOn and tr < 0 and (valid or ev == 1)
+bool vpBullOk  = vpBullNow or vpBullNow[1]
+bool vpBearOk  = vpBearNow or vpBearNow[1]
+fvgExtension = input.int(5, "Extend Boxes Right", minval = 0, group = G_IFVG, tooltip = "How many bars to extend the FVG/IFVG boxes to the right of the current bar.")
+
+showLevels   = input.bool(true, "Show FVG Levels", group = G_LEVELS)
+levelColor   = input.color(color.new(color.gray, 50), "Level Color", group = G_LEVELS)
+levelSizeInp = input.string("Tiny", "Level Text Size", options = ["Tiny", "Small", "Normal"], group = G_LEVELS)
+levelTxtCol  = input.color(color.white, "Level Text Color", group = G_LEVELS)
+
+showHTF     = input.bool(false, "Show HTF FVG/IFVG", group = G_HTF)
+htfTf       = input.timeframe("D", "HTF Timeframe", group = G_HTF)
+maxHtfFVGs  = input.int(5, "Max HTF FVGs", minval = 1, group = G_HTF)
+bullHtfFill = input.color(color.new(#089981, 90), "HTF Bullish Fill", group = G_HTF)
+bearHtfFill = input.color(color.new(#f23645, 90), "HTF Bearish Fill", group = G_HTF)
+
+useTrend  = input.bool(true, "Use Trend Filter", group = G_TREND, tooltip = "Only confirm IFVGs that align with the trend (Bullish IFVG above Trend, Bearish IFVG below Trend).")
+trendLen  = input.int(200, "Trend Length", minval = 1, group = G_TREND)
+trendType = input.string("EMA", "Trend Type", options = ["EMA", "SMA"], group = G_TREND)
+
+liqDisplay = input.string("Both", "Liquidity Display", options = ["Both", "Only Lines", "Only Zones", "None"], group = G_STYLE, tooltip = "Choose what elements of the liquidity sweeps are displayed.")
+bullColor  = input.color(#089981, "Bullish Color", group = G_STYLE, inline = "bull")
+bullFill   = input.color(color.new(#089981, 80), "", group = G_STYLE, inline = "bull")
+bearColor  = input.color(#f23645, "Bearish Color", group = G_STYLE, inline = "bear")
+bearFill   = input.color(color.new(#f23645, 80), "", group = G_STYLE, inline = "bear")
+liqColor   = input.color(color.gray, "Liquidity Line Color", group = G_STYLE, tooltip = "Color for the liquidity levels (pivot lines).")
+lineWidth  = input.int(1, "Liquidity Line Width", minval = 1, maxval = 10, group = G_STYLE, tooltip = "Thickness of the liquidity lines.")
+stopLiqL   = input.bool(true, "Stop Liq Line on Touch", group = G_STYLE, tooltip = "Stops extending liquidity lines once mitigated.")
+showTable  = input.bool(true, "Show status table", group = G_STYLE)
+
+string G_HOURS = "ICT Macro Settings - which hours (the hour the window straddles, New York)"
+
+macroEnabled = input.bool(true, "MACRO ONLY: mark FVG / IFVG only inside the macro windows below (OFF = mark every FVG / IFVG)", group = G_MACRO, tooltip = "ON: an FVG is only created inside a window that is switched on below. OFF: FVGs are created at any time.")
+trueOn       = input.bool(true, "TRUE macro  -  :50 to :10", group = G_MACRO, tooltip = "20 minutes: the last 10 of one hour and the first 10 of the next.")
+extOn        = input.bool(true, "EXTENDED macro  -  :45 to :15", group = G_MACRO, tooltip = "30 minutes around the same hour. It contains the true macro. Turn this OFF to see only the FVGs of the true macro.")
+markBlock    = input.bool(true, "Keep the 18:00-19:00 marking hour dark", group = G_MACRO, tooltip = "ON: no FVG is created between 18:00 and 19:00 even when the 18:00 or 19:00 window is on.")
+
+hr00 = input.bool(true, "00:00", group = G_HOURS, inline = "h0")
+hr01 = input.bool(true, "01:00", group = G_HOURS, inline = "h0")
+hr02 = input.bool(true, "02:00", group = G_HOURS, inline = "h0")
+hr03 = input.bool(true, "03:00", group = G_HOURS, inline = "h0")
+hr04 = input.bool(true, "04:00", group = G_HOURS, inline = "h1")
+hr05 = input.bool(true, "05:00", group = G_HOURS, inline = "h1")
+hr06 = input.bool(true, "06:00", group = G_HOURS, inline = "h1")
+hr07 = input.bool(true, "07:00", group = G_HOURS, inline = "h1")
+hr08 = input.bool(true, "08:00", group = G_HOURS, inline = "h2")
+hr09 = input.bool(true, "09:00", group = G_HOURS, inline = "h2")
+hr10 = input.bool(true, "10:00", group = G_HOURS, inline = "h2")
+hr11 = input.bool(true, "11:00", group = G_HOURS, inline = "h2")
+hr12 = input.bool(true, "12:00", group = G_HOURS, inline = "h3")
+hr13 = input.bool(true, "13:00", group = G_HOURS, inline = "h3")
+hr14 = input.bool(true, "14:00", group = G_HOURS, inline = "h3")
+hr15 = input.bool(true, "15:00", group = G_HOURS, inline = "h3")
+hr16 = input.bool(true, "16:00", group = G_HOURS, inline = "h4")
+hr17 = input.bool(true, "17:00", group = G_HOURS, inline = "h4")
+hr18 = input.bool(true, "18:00", group = G_HOURS, inline = "h4")
+hr19 = input.bool(true, "19:00", group = G_HOURS, inline = "h4")
+hr20 = input.bool(true, "20:00", group = G_HOURS, inline = "h5")
+hr21 = input.bool(true, "21:00", group = G_HOURS, inline = "h5")
+hr22 = input.bool(true, "22:00", group = G_HOURS, inline = "h5")
+hr23 = input.bool(true, "23:00", group = G_HOURS, inline = "h5")
+var array<bool> hrOn = array.from(hr00, hr01, hr02, hr03, hr04, hr05, hr06, hr07, hr08, hr09, hr10, hr11, hr12, hr13, hr14, hr15, hr16, hr17, hr18, hr19, hr20, hr21, hr22, hr23)
+
+oW = optSweep == "Only Wicks"
+oO = optSweep == "Only Outbreaks & Retest"
+
+lvlSize = switch levelSizeInp
+    "Tiny"   => size.tiny
+    "Small"  => size.small
+    "Normal" => size.normal
+
+type piv
+    float prc
+    int   bix
+    bool  brk
+    bool  mit
+    bool  tak
+    bool  wic
+    line  lin
+    bool  prm
+
+type boxBr
+    box  bx
+    line ln
+    bool br
+    int  dr
+
+type FVG
+    float top
+    float bottom
+    int   left
+    bool  is_bull
+    bool  is_inverted
+    box   bx
+    line  l25 = na
+    line  l50 = na
+    line  l75 = na
+    label lbl25 = na
+    label lbl50 = na
+    label lbl75 = na
+
+var aPivH     = array.new<piv>()
+var aPivL     = array.new<piv>()
+var aBoxBr    = array.new<boxBr>()
+var aFVGs     = array.new<FVG>()
+var aIFVGs    = array.new<FVG>()
+var aHtfFVGs  = array.new<FVG>()
+var aHtfIFVGs = array.new<FVG>()
+
+n   = bar_index
+atr = ta.atr(atrLen)
+
+atrSfp = ta.atr(14)
+
+trend = trendType == "EMA" ? ta.ema(close, trendLen) : ta.sma(close, trendLen)
+plot(useTrend ? trend : na, "Trend Filter", color.new(chart.fg_color, 50), 2)
+
+macH1  = hour(time, TZ)
+macM1  = minute(time, TZ)
+macT2  = time_close - 1
+macH2  = hour(macT2, TZ)
+macM2  = minute(macT2, TZ)
+f_macIn(int h, int m, int pre, int post) =>
+    int anchor = m >= 60 - pre ? (h + 1) % 24 : h
+    (m >= 60 - pre or m < post) and hrOn.get(anchor)
+inMarkHr   = markBlock and (macH1 == 18 or macH2 == 18)
+inMacroWin = trueOn and not inMarkHr and (f_macIn(macH1, macM1, 10, 10) or f_macIn(macH2, macM2, 10, 10))
+inMicroWin = extOn  and not inMarkHr and (f_macIn(macH1, macM1, 15, 15) or f_macIn(macH2, macM2, 15, 15))
+inMacroSel = inMacroWin or inMicroWin
+inMacro    = (not macroEnabled or inMacroSel) and not inMarkHr
+
+inLondon = useLondonInput and not na(time(timeframe.period, sessLondonInput, TZ))
+inNYPM   = useNYPMInput   and not na(time(timeframe.period, sessNYPMInput, TZ))
+inAsia   = useAsiaInput   and not na(time(timeframe.period, sessAsiaInput, TZ))
+inNYAM   = useNYAMInput   and not na(time(timeframe.period, sessNYAMInput, TZ))
+
+inMarkingHour = not na(time(timeframe.period, "1800-1900", TZ))
+
+inWindow = not useWindows ? not inMarkingHour : (inLondon or inNYPM or inAsia or inNYAM) and not inMarkingHour
+windowName = inMarkingHour ? "" : inNYPM ? "NY PM" : inLondon ? "London" : inAsia ? "Asia" : inNYAM ? "NY AM (observation)" : ""
+
+var map<int, float> slotAvg = map.new<int, float>()
+var map<int, int>   slotCnt = map.new<int, int>()
+
+slotKey  = hour(time, TZ) * 60 + minute(time, TZ)
+priorAvg = map.contains(slotAvg, slotKey) ? map.get(slotAvg, slotKey) : na
+priorCnt = map.contains(slotCnt, slotKey) ? map.get(slotCnt, slotKey) : 0
+
+relVolume = (priorCnt >= minSlotDaysInput and not na(priorAvg) and priorAvg > 0 and not na(volume)) ? volume / priorAvg : na
+volumeConfirmed = not na(relVolume) and relVolume >= rvolInput
+rvolTxt = na(relVolume) ? "-" : str.tostring(relVolume, "0.00") + "x"
+
+barRng  = high - low
+rejHigh = barRng > 0 ? (high - close) / barRng : 0.0
+rejLow  = barRng > 0 ? (close - low)  / barRng : 0.0
+rejNeed = rejectFracInput / 100.0
+
+var bool bearSfpNow = false
+var bool bullSfpNow = false
+bearSfpNow := false
+bullSfpNow := false
+
+method n(float p) => not na(p)
+
+method l(piv get, color c, string s = "sd") =>
+    style = switch s
+        "dt" => line.style_dotted
+        "ds" => line.style_dashed
+        =>      line.style_solid
+    line.new(get.bix, get.prc, n, get.prc, color = c, style = style, width = lineWidth)
+
+method br(piv get, color c3, color c, int d) =>
+    y1 = d == 1 ? high : get.prc
+    y2 = d == 1 ? get.prc : low
+    boxBr.new(box.new(n - 1, y1, n + 1, y2, border_color = color.new(na, 0), bgcolor = c3), line.new(n, y1, n, y2, color = c, width = 3), false, d)
+
+lnDot(y, c) => line.new(n, y, n + 3, y, color = c, style = line.style_dotted, width = lineWidth)
+
+string G_TXT_SFP = "12a - SFP tag text"
+string G_TXT_RV  = "12b - Relative volume print text"
+
+sfpBB  = input.bool(true, "Use the bullish/bearish colours", group = G_TXT_SFP, tooltip = "ON: the tag takes the Bullish/Bearish Color from the Style group, which is what it did before. OFF: it uses the colour set below.")
+sfpCol = input.color(color.new(#ffffff, 0), "Text colour", group = G_TXT_SFP, inline = "sfp1")
+sfpOpa = input.int(0, "", minval = 0, maxval = 100, group = G_TXT_SFP, inline = "sfp1", tooltip = "Transparency of the text, 0 = solid.")
+sfpSz  = input.int(14, "Text size", minval = 6, maxval = 36, group = G_TXT_SFP, tooltip = "Default 14.")
+sfpBld = input.bool(true,  "Bold text",   group = G_TXT_SFP)
+sfpItl = input.bool(false, "Italic text", group = G_TXT_SFP)
+sfpHal = input.string("Center", "Text horizontal align", options = ["Left", "Center", "Right"], group = G_TXT_SFP)
+sfpLed = input.string("SFP VOL", "Leading text", group = G_TXT_SFP, tooltip = "Printed on the line above the relative volume figure. A TradingView text box is one line, so this cannot hold a line break - it used to read SFP / VOL / 1.22x on three lines and now reads SFP VOL / 1.22x on two. Clear this box to print the number alone.")
+
+rvBB   = input.bool(true, "Use the bullish/bearish colours", group = G_TXT_RV, tooltip = "ON: the print takes the Bullish/Bearish Color from the Style group, which is what it did before. OFF: it uses the colour set below.")
+rvCol  = input.color(color.new(#b2b5be, 0), "Text colour", group = G_TXT_RV, inline = "rv1")
+rvOpa  = input.int(55, "", minval = 0, maxval = 100, group = G_TXT_RV, inline = "rv1", tooltip = "Transparency of the text, 0 = solid. 55 is what it was hard-coded at - these print on EVERY sweep, so they are meant to sit quiet behind the tag.")
+rvSz   = input.int(14, "Text size", minval = 6, maxval = 36, group = G_TXT_RV, tooltip = "Default 14. These print on every sweep, so turn it down if the chart clutters.")
+rvBld  = input.bool(false, "Bold text",   group = G_TXT_RV)
+rvItl  = input.bool(false, "Italic text", group = G_TXT_RV)
+rvHal  = input.string("Center", "Text horizontal align", options = ["Left", "Center", "Right"], group = G_TXT_RV)
+
+sv_align(string h) => h == "Left" ? text.align_left : h == "Right" ? text.align_right : text.align_center
+sv_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+
+f_txt(string s, bool up, color col, int opa, int sz, bool bld, bool itl, string hal) =>
+    label.new(bar_index, na, s, yloc = up ? yloc.abovebar : yloc.belowbar, style = label.style_none, color = color(na), textcolor = color.new(col, opa), size = sz, textalign = sv_align(hal), text_formatting = sv_fmt(bld, itl))
+
+sfpTag(string rv, bool up) =>
+    string body = sfpLed == "" ? rv : sfpLed + "\n" + rv
+    color  c    = sfpBB ? (up ? bearColor : bullColor) : sfpCol
+    f_txt(body, up, c, sfpOpa, sfpSz, sfpBld, sfpItl, sfpHal)
+
+rvolPrint(string rv, bool up) =>
+    color c = rvBB ? (up ? bearColor : bullColor) : rvCol
+    f_txt(rv, up, c, rvOpa, rvSz, rvBld, rvItl, rvHal)
+
+updateLevels(FVG fvg, int rightIdx, string xl = xloc.bar_index) =>
+    if showLevels
+        p25 = fvg.bottom + (fvg.top - fvg.bottom) * 0.25
+        p50 = fvg.bottom + (fvg.top - fvg.bottom) * 0.50
+        p75 = fvg.bottom + (fvg.top - fvg.bottom) * 0.75
+        if na(fvg.l25)
+            if xl == xloc.bar_time or (bar_index - fvg.left < 9000)
+                fvg.l25   := line.new(fvg.left, p25, rightIdx, p25, xloc = xl, color = levelColor, style = line.style_dotted)
+                fvg.l50   := line.new(fvg.left, p50, rightIdx, p50, xloc = xl, color = levelColor, style = line.style_dotted)
+                fvg.l75   := line.new(fvg.left, p75, rightIdx, p75, xloc = xl, color = levelColor, style = line.style_dotted)
+                fvg.lbl25 := label.new(rightIdx, p25, "25%", xloc = xl, color = #00000000, textcolor = levelTxtCol, style = label.style_label_left, size = lvlSize)
+                fvg.lbl50 := label.new(rightIdx, p50, "50%", xloc = xl, color = #00000000, textcolor = levelTxtCol, style = label.style_label_left, size = lvlSize)
+                fvg.lbl75 := label.new(rightIdx, p75, "75%", xloc = xl, color = #00000000, textcolor = levelTxtCol, style = label.style_label_left, size = lvlSize)
+        else
+            line.set_x2(fvg.l25, rightIdx)
+            line.set_x2(fvg.l50, rightIdx)
+            line.set_x2(fvg.l75, rightIdx)
+            label.set_x(fvg.lbl25, rightIdx)
+            label.set_x(fvg.lbl50, rightIdx)
+            label.set_x(fvg.lbl75, rightIdx)
+    fvg
+
+deleteLevels(FVG fvg) =>
+    line.delete(fvg.l25)
+    line.delete(fvg.l50)
+    line.delete(fvg.l75)
+    label.delete(fvg.lbl25)
+    label.delete(fvg.lbl50)
+    label.delete(fvg.lbl75)
+    fvg
+
+c_liqLine        = liqDisplay == "Only Zones" or liqDisplay == "None" ? na : color.new(liqColor, 50)
+c_bearZone       = liqDisplay == "Only Lines" or liqDisplay == "None" ? na : color.new(bearColor, 80)
+c_bearZoneBorder = liqDisplay == "Only Lines" or liqDisplay == "None" ? na : bearColor
+c_bullZone       = liqDisplay == "Only Lines" or liqDisplay == "None" ? na : color.new(bullColor, 80)
+c_bullZoneBorder = liqDisplay == "Only Lines" or liqDisplay == "None" ? na : bullColor
+c_liqDot         = liqDisplay == "Only Zones" or liqDisplay == "None" ? na : liqColor
+
+ph = ta.pivothigh(lenSweep, lenSweep)
+pl = ta.pivotlow(lenSweep, lenSweep)
+
+promHigh = ta.highest(high, promWin + 1)[lenSweep]
+promLow  = ta.lowest(low,  promWin + 1)[lenSweep]
+
+if ph.n()
+    prm = promWin == 0 or (not na(promHigh) and ph >= promHigh)
+    lin = line.new(n - lenSweep, ph, n - lenSweep, ph, color = c_liqLine, width = lineWidth)
+    aPivH.unshift(piv.new(ph, n - lenSweep, false, false, false, false, lin, prm))
+    if aPivH.size() > maxSweeps
+        del = aPivH.pop()
+        if not na(del.lin)
+            del.lin.delete()
+
+if pl.n()
+    prm = promWin == 0 or (not na(promLow) and pl <= promLow)
+    lin = line.new(n - lenSweep, pl, n - lenSweep, pl, color = c_liqLine, width = lineWidth)
+    aPivL.unshift(piv.new(pl, n - lenSweep, false, false, false, false, lin, prm))
+    if aPivL.size() > maxSweeps
+        del = aPivL.pop()
+        if not na(del.lin)
+            del.lin.delete()
+
+if array.size(aPivH) > 0
+    for i = array.size(aPivH) - 1 to 0
+        get = aPivH.get(i)
+        if not get.mit
+            if not na(get.lin)
+                line.set_x2(get.lin, n)
+            if not get.brk
+                if close > get.prc
+                    if not oW
+                        get.brk := true
+                    else
+                        get.mit := true
+                if not oO and not get.wic
+                    if high > get.prc and close < get.prc and (not confirmOnly or barstate.isconfirmed)
+                        dep    = high - get.prc
+                        depOk  = not useQuality or (not na(atrSfp) and dep >= minSweepAtrInput * atrSfp and dep <= maxSweepAtrInput * atrSfp)
+                        rejOk  = not useQuality or rejHigh >= rejNeed
+                        isSfp  = get.prm and depOk and rejOk and volumeConfirmed and inWindow
+                        aBoxBr.unshift(get.br(c_bearZone, c_bearZoneBorder, 1))
+                        get.l(c_liqLine, "dt"), lnDot(low, c_liqDot)
+                        if isSfp
+                            sfpTag(rvolTxt, true)
+                            bearSfpNow := true
+                            alert("SFP CONFLUENCE | BEARISH | " + syminfo.ticker + " " + timeframe.period + " | " + windowName +
+                                 " | liquidity swept at " + str.tostring(get.prc, format.mintick) + " to " + str.tostring(high, format.mintick) +
+                                 " (" + str.tostring(dep, format.mintick) + " pts, " + str.tostring(dep / atrSfp, "0.00") + "x ATR14)" +
+                                 " | closed " + str.tostring(close, format.mintick) + " back inside" +
+                                 " | rel volume " + rvolTxt + " the same-time average over " + str.tostring(priorCnt) + " sessions" +
+                                 " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+                                 " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+                        else if showRvolAll
+                            rvolPrint(rvolTxt, true)
+                        get.wic := true
+            else
+                if close < get.prc
+                    get.mit := true
+                if not oW and low < get.prc and close > get.prc
+                    aBoxBr.unshift(get.br(c_bullZone, c_bullZoneBorder, -1))
+                    get.l(c_liqLine, "ds"), lnDot(high, c_liqDot)
+                    if showRvolAll
+                        rvolPrint(rvolTxt, false)
+                    get.tak := true
+        if n - get.bix > 2000 or get.mit or get.tak
+            piv p = aPivH.remove(i)
+            if not stopLiqL and not na(p.lin)
+                p.lin.delete()
+
+if array.size(aPivL) > 0
+    for i = array.size(aPivL) - 1 to 0
+        get = aPivL.get(i)
+        if not get.mit
+            if not na(get.lin)
+                line.set_x2(get.lin, n)
+            if not get.brk
+                if close < get.prc
+                    if not oW
+                        get.brk := true
+                    else
+                        get.mit := true
+                if not oO and not get.wic
+                    if low < get.prc and close > get.prc and (not confirmOnly or barstate.isconfirmed)
+                        dep    = get.prc - low
+                        depOk  = not useQuality or (not na(atrSfp) and dep >= minSweepAtrInput * atrSfp and dep <= maxSweepAtrInput * atrSfp)
+                        rejOk  = not useQuality or rejLow >= rejNeed
+                        isSfp  = get.prm and depOk and rejOk and volumeConfirmed and inWindow
+                        aBoxBr.unshift(get.br(c_bullZone, c_bullZoneBorder, -1))
+                        get.l(c_liqLine, "dt"), lnDot(high, c_liqDot)
+                        if isSfp
+                            sfpTag(rvolTxt, false)
+                            bullSfpNow := true
+                            alert("SFP CONFLUENCE | BULLISH | " + syminfo.ticker + " " + timeframe.period + " | " + windowName +
+                                 " | liquidity swept at " + str.tostring(get.prc, format.mintick) + " to " + str.tostring(low, format.mintick) +
+                                 " (" + str.tostring(dep, format.mintick) + " pts, " + str.tostring(dep / atrSfp, "0.00") + "x ATR14)" +
+                                 " | closed " + str.tostring(close, format.mintick) + " back inside" +
+                                 " | rel volume " + rvolTxt + " the same-time average over " + str.tostring(priorCnt) + " sessions" +
+                                 " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+                                 " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+                        else if showRvolAll
+                            rvolPrint(rvolTxt, false)
+                        get.wic := true
+            else
+                if close > get.prc
+                    get.mit := true
+                if not oW and high > get.prc and close < get.prc
+                    aBoxBr.unshift(get.br(c_bearZone, c_bearZoneBorder, 1))
+                    get.l(c_liqLine, "ds"), lnDot(low, c_liqDot)
+                    if showRvolAll
+                        rvolPrint(rvolTxt, true)
+                    get.tak := true
+        if n - get.bix > 2000 or get.mit or get.tak
+            piv p = aPivL.remove(i)
+            if not stopLiqL and not na(p.lin)
+                p.lin.delete()
+
+if extendSwp
+    for bx in aBoxBr
+        if not bx.br and n - bx.bx.get_left() - 1 <= maxBSwp
+            bx.bx.set_right(bar_index)
+            if bx.dr == -1 and close < bx.bx.get_bottom()
+                bx.br := true
+            if bx.dr ==  1 and close > bx.bx.get_top()
+                bx.br := true
+
+if barstate.isconfirmed and not na(volume) and volume > 0
+    slotN = math.min(priorCnt + 1, slotDaysInput)
+    slotA = na(priorAvg) ? volume : priorAvg + (volume - priorAvg) / slotN
+    map.put(slotCnt, slotKey, slotN)
+    map.put(slotAvg, slotKey, slotA)
+
+bull_fvg = low > high[2] and close[1] > high[2] and inMacro and (not fvgVP or vpBullOk)
+bear_fvg = high < low[2] and close[1] < low[2] and inMacro and (not fvgVP or vpBearOk)
+
+fvg_size       = bull_fvg ? low - high[2] : (bear_fvg ? low[2] - high : 0.0)
+is_significant = fvg_size >= (nz(atr[1]) * volMult)
+
+if showFVG
+    if bull_fvg and is_significant
+        bx = box.new(n - 2, high[2], n + fvgExtension, low, bgcolor = bullFill, border_color = color.new(na, 0), text = "BISI", text_color = bullColor, text_size = size.tiny, text_halign = text.align_right)
+        fvgObj = FVG.new(low, high[2], n - 2, true, false, bx)
+        updateLevels(fvgObj, n + fvgExtension)
+        aFVGs.unshift(fvgObj)
+    if bear_fvg and is_significant
+        bx = box.new(n - 2, high, n + fvgExtension, low[2], bgcolor = bearFill, border_color = color.new(na, 0), text = "SIBI", text_color = bearColor, text_size = size.tiny, text_halign = text.align_right)
+        fvgObj = FVG.new(low[2], high, n - 2, false, false, bx)
+        updateLevels(fvgObj, n + fvgExtension)
+        aFVGs.unshift(fvgObj)
+
+if aFVGs.size() > showLastNFvg
+    fvg_to_del = aFVGs.pop()
+    fvg_to_del.bx.delete()
+    deleteLevels(fvg_to_del)
+
+var bool alertBullIFVG = false
+var bool alertBearIFVG = false
+alertBullIFVG := false
+alertBearIFVG := false
+
+if aFVGs.size() > 0
+    for i = aFVGs.size() - 1 to 0
+        fvg = aFVGs.get(i)
+        isBullFlip = fvg.is_bull and close < fvg.bottom
+        isBearFlip = not fvg.is_bull and close > fvg.top
+        bool canInvert  = false
+        color invColor  = na
+        color invFill   = na
+        string invTxt   = "IFVG"
+        if isBullFlip and (not useTrend or close < trend)
+            canInvert     := true
+            invColor      := bearColor
+            invFill       := bearFill
+            alertBearIFVG := true
+        else if isBearFlip and (not useTrend or close > trend)
+            canInvert     := true
+            invColor      := bullColor
+            invFill       := bullFill
+            alertBullIFVG := true
+        if canInvert
+            fvg.is_inverted := true
+            fvg.bx.set_bgcolor(invFill)
+            fvg.bx.set_border_color(invColor)
+            fvg.bx.set_border_style(line.style_dashed)
+            fvg.bx.set_text(invTxt)
+            fvg.bx.set_text_color(invColor)
+            aIFVGs.unshift(aFVGs.remove(i))
+            if aIFVGs.size() > maxIFVGs
+                ifvg_to_del = aIFVGs.pop()
+                ifvg_to_del.bx.delete()
+                deleteLevels(ifvg_to_del)
+        else
+            fvg.bx.set_right(n + fvgExtension)
+            updateLevels(fvg, n + fvgExtension)
+
+if aIFVGs.size() > 0
+    for i = 0 to aIFVGs.size() - 1
+        ifvg = aIFVGs.get(i)
+        ifvg.bx.set_right(n + fvgExtension)
+        updateLevels(ifvg, n + fvgExtension)
+
+if showHTF
+    [hH, hL, hC1, hH2, hL2, hT, hT2, hAtr] = request.security(syminfo.tickerid, htfTf, [high[1], low[1], close[2], high[3], low[3], time[1], time[3], ta.atr(atrLen)[1]], lookahead = barmerge.lookahead_on)
+    hBull = hL > hH2 and hC1 > hH2
+    hBear = hH < hL2 and hC1 < hL2
+    hSize = hBull ? hL - hH2 : (hBear ? hL2 - hH : 0.0)
+    hSig  = hSize >= (nz(hAtr) * volMult)
+    hNew  = ta.change(hT) != 0
+    if hNew
+        if hBull and hSig
+            ext  = time + (time - time[1]) * fvgExtension
+            bx   = box.new(hT2, hH2, ext, hL, xloc = xloc.bar_time, bgcolor = bullHtfFill, border_color = color.new(na, 0), text = "HTF BISI", text_color = bullColor, text_size = size.tiny, text_halign = text.align_right)
+            fvgObj = FVG.new(hL, hH2, hT2, true, false, bx)
+            updateLevels(fvgObj, ext, xloc.bar_time)
+            aHtfFVGs.unshift(fvgObj)
+        if hBear and hSig
+            ext  = time + (time - time[1]) * fvgExtension
+            bx   = box.new(hT2, hH, ext, hL2, xloc = xloc.bar_time, bgcolor = bearHtfFill, border_color = color.new(na, 0), text = "HTF SIBI", text_color = bearColor, text_size = size.tiny, text_halign = text.align_right)
+            fvgObj = FVG.new(hL2, hH, hT2, false, false, bx)
+            updateLevels(fvgObj, ext, xloc.bar_time)
+            aHtfFVGs.unshift(fvgObj)
+    if aHtfFVGs.size() > maxHtfFVGs
+        del = aHtfFVGs.pop()
+        del.bx.delete()
+        deleteLevels(del)
+    if aHtfFVGs.size() > 0
+        for i = aHtfFVGs.size() - 1 to 0
+            fvg        = aHtfFVGs.get(i)
+            isBullFlip = fvg.is_bull and close < fvg.bottom
+            isBearFlip = not fvg.is_bull and close > fvg.top
+            canInvert  = false
+            if isBullFlip and (not useTrend or close < trend)
+                canInvert := true
+            else if isBearFlip and (not useTrend or close > trend)
+                canInvert := true
+            if canInvert
+                fvg.is_inverted := true
+                fvg.bx.set_bgcolor(fvg.is_bull ? bearHtfFill : bullHtfFill)
+                fvg.bx.set_border_color(fvg.is_bull ? bearColor : bullColor)
+                fvg.bx.set_border_style(line.style_dashed)
+                fvg.bx.set_text("HTF IFVG")
+                fvg.bx.set_text_color(fvg.is_bull ? bearColor : bullColor)
+                aHtfIFVGs.unshift(aHtfFVGs.remove(i))
+                if aHtfIFVGs.size() > maxHtfFVGs
+                    del = aHtfIFVGs.pop()
+                    del.bx.delete()
+                    deleteLevels(del)
+            else
+                ext = time + (time - time[1]) * fvgExtension
+                fvg.bx.set_right(ext)
+                updateLevels(fvg, ext, xloc.bar_time)
+    if aHtfIFVGs.size() > 0
+        for i = 0 to aHtfIFVGs.size() - 1
+            ifvg = aHtfIFVGs.get(i)
+            ext  = time + (time - time[1]) * fvgExtension
+            ifvg.bx.set_right(ext)
+            updateLevels(ifvg, ext, xloc.bar_time)
+
+var table statusTable = table.new(position.top_right, 2, 6, bgcolor = color.new(color.black, 100), border_color = color.new(color.black, 100), border_width = 0)
+if showTable and barstate.islast
+    warm = priorCnt >= minSlotDaysInput
+    table.cell(statusTable, 0, 0, "Sweeps + SFP Volume", text_color = color.new(color.aqua, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(statusTable, 1, 0, "", text_size = size.small)
+    table.cell(statusTable, 0, 1, "Window", text_color = color.new(color.silver, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(statusTable, 1, 1, windowName == "" ? "closed" : windowName, text_color = windowName == "" ? color.new(color.gray, 0) : color.new(color.white, 0), text_size = size.small)
+    table.cell(statusTable, 0, 2, "Rel volume now", text_color = color.new(color.silver, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(statusTable, 1, 2, na(relVolume) ? "building" : rvolTxt, text_color = na(relVolume) ? color.new(color.gray, 0) : relVolume >= rvolInput ? color.new(color.yellow, 0) : color.new(color.white, 0), text_size = size.small)
+    table.cell(statusTable, 0, 3, "Sessions at this minute", text_color = color.new(color.silver, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(statusTable, 1, 3, str.tostring(priorCnt) + " of " + str.tostring(minSlotDaysInput), text_color = warm ? color.new(color.teal, 0) : color.new(color.orange, 0), text_size = size.small)
+    table.cell(statusTable, 0, 4, "Liquidity armed  BSL / SSL", text_color = color.new(color.silver, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(statusTable, 1, 4, str.tostring(aPivH.size()) + " / " + str.tostring(aPivL.size()), text_color = color.new(color.white, 0), text_size = size.small)
+    macTxt = not macroEnabled ? "filter off" : inMacroWin ? "TRUE macro :50-:10" : inMicroWin ? "EXTENDED macro :45-:15" : "outside"
+    table.cell(statusTable, 0, 5, "FVG window", text_color = color.new(color.silver, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(statusTable, 1, 5, macTxt, text_color = (inMacroSel or not macroEnabled) ? color.new(color.yellow, 0) : color.new(color.gray, 0), text_size = size.small)
+
+alertcondition(bullSfpNow,     title = "Bullish sweep tagged SFP (volume)", message = "Bullish liquidity sweep reclaimed on above-average same-time volume on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(bearSfpNow,     title = "Bearish sweep tagged SFP (volume)", message = "Bearish liquidity sweep reclaimed on above-average same-time volume on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(alertBullIFVG,  title = "Bullish IFVG Confirmed",            message = "A bearish FVG has been inverted into a bullish zone. Confluence only.")
+alertcondition(alertBearIFVG,  title = "Bearish IFVG Confirmed",            message = "A bullish FVG has been inverted into a bearish zone. Confluence only.")
+
+if alertBullIFVG
+    alert("IFVG CONFLUENCE | BULLISH | " + syminfo.ticker + " " + timeframe.period +
+         " | a bearish FVG was inverted into a bullish zone" +
+         " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+         " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+if alertBearIFVG
+    alert("IFVG CONFLUENCE | BEARISH | " + syminfo.ticker + " " + timeframe.period +
+         " | a bullish FVG was inverted into a bearish zone" +
+         " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+         " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+G_M2 = "11 - Sweep -> IFVG model"
+
+m2On      = input.bool(true,  "Show the model",                                  group = G_M2)
+m2Leash   = input.int(20,     "Sweep stays live for N bars",     minval = 1, maxval = 500, group = G_M2, tooltip = "Default 20 bars. The inversion has to happen within this many bars of the sweep or the sweep is stale and the model ignores it. NOTE: this is a BAR count, so its real length changes with the chart - 100 minutes on 5m, 100 seconds on 5s.")
+m2Freeze  = input.bool(true,  "Stop walking once the trade hits its stop or target", group = G_M2, tooltip = "Price trades to either the stop or the target and the lines stop there. All three lines of a trade - entry, stop, target - freeze together on the bar the trade resolves, and stay where they stood.")
+m2Run     = input.int(15,     "Lines run for N bars, then stop",                 minval = 1, maxval = 500, group = G_M2, tooltip = "The line still steps right one bar at a time from the entry bar, it just stops at N bars instead of running on for hours. Nothing is drawn ahead of price. Whichever comes first, this or the stop/target hit above, ends the line.")
+m2E1On    = input.bool(true,  "Entry 1 - the inversion close",                   group = G_M2)
+m2E2On    = input.bool(true,  "Entry 2 - the retest (CE body rule)",             group = G_M2)
+m2CETouch = input.bool(true,  "Entry 2 may wick through the CE",                 group = G_M2, tooltip = "ON: price can trade into the gap and touch the CE, the BODY just has to close on the right side of it. OFF requires the whole candle to stay off the CE.")
+m2TgtOn   = input.bool(true,  "Draw targets",                                    group = G_M2)
+m2StopOn  = input.bool(true,  "Draw the stop line",                               group = G_M2)
+m2StopTk  = input.int(100,    "Stop, ticks from entry",                            minval = 1, maxval = 4000, group = G_M2, tooltip = "100-tick stop. A tick on NQ and MNQ is 0.25, so 100 ticks = 25.00 points. Measured from the entry price, not from the swept extreme.")
+m2TpTk    = input.int(150,    "Target, ticks from entry",                          minval = 1, maxval = 8000, group = G_M2, tooltip = "150-tick target. 150 ticks = 37.50 points on NQ and MNQ, which is 1.5R against the 100-tick stop.")
+
+G_M2A = "11a - Model: entry 1 styling"
+a_col = input.color(color.new(#ffffff, 0), "Line colour", group = G_M2A, inline = "a1")
+a_opa = input.int(0, "", minval = 0, maxval = 100, group = G_M2A, inline = "a1", tooltip = "Transparency of the line, 0 = solid.")
+a_thk = input.int(2, "Thickness", minval = 1, maxval = 4, group = G_M2A)
+a_sty = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_M2A)
+a_prc = input.bool(true, "Put the price in the text", group = G_M2A, tooltip = "A drawn line cannot print its price on the price axis in Pine. This writes the price into the label text instead.")
+a_txt = input.string("E1", "Text", group = G_M2A)
+a_tcl = input.color(color.new(#ffffff, 0), "Text colour", group = G_M2A)
+a_tsz = input.int(14, "Text size", minval = 6, maxval = 36, group = G_M2A)
+a_bld = input.bool(true, "Bold text", group = G_M2A)
+a_itl = input.bool(false, "Italic text", group = G_M2A)
+a_val = input.string("Above", "Text vertical align", options = ["Above", "On", "Below"], group = G_M2A)
+a_hal = input.string("Left", "Text horizontal align", options = ["Left", "Center", "Right"], group = G_M2A)
+
+G_M2B = "11b - Model: entry 2 styling"
+b_col = input.color(color.new(#ffd166, 0), "Line colour", group = G_M2B, inline = "b1")
+b_opa = input.int(0, "", minval = 0, maxval = 100, group = G_M2B, inline = "b1", tooltip = "Transparency of the line, 0 = solid.")
+b_thk = input.int(2, "Thickness", minval = 1, maxval = 4, group = G_M2B)
+b_sty = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_M2B)
+b_prc = input.bool(true, "Put the price in the text", group = G_M2B, tooltip = "A drawn line cannot print its price on the price axis in Pine. This writes the price into the label text instead.")
+b_txt = input.string("E2", "Text", group = G_M2B)
+b_tcl = input.color(color.new(#ffd166, 0), "Text colour", group = G_M2B)
+b_tsz = input.int(14, "Text size", minval = 6, maxval = 36, group = G_M2B)
+b_bld = input.bool(true, "Bold text", group = G_M2B)
+b_itl = input.bool(false, "Italic text", group = G_M2B)
+b_val = input.string("Above", "Text vertical align", options = ["Above", "On", "Below"], group = G_M2B)
+b_hal = input.string("Left", "Text horizontal align", options = ["Left", "Center", "Right"], group = G_M2B)
+
+G_M2C = "11c - Model: target styling"
+c_col = input.color(color.new(#26a69a, 0), "Line colour", group = G_M2C, inline = "c1")
+c_opa = input.int(20, "", minval = 0, maxval = 100, group = G_M2C, inline = "c1", tooltip = "Transparency of the line, 0 = solid.")
+c_thk = input.int(1, "Thickness", minval = 1, maxval = 4, group = G_M2C)
+c_sty = input.string("Dotted", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_M2C)
+c_prc = input.bool(true, "Put the price in the text", group = G_M2C, tooltip = "A drawn line cannot print its price on the price axis in Pine. This writes the price into the label text instead.")
+c_tcl = input.color(color.new(#26a69a, 0), "Text colour", group = G_M2C)
+c_tsz = input.int(14, "Text size", minval = 6, maxval = 36, group = G_M2C)
+c_bld = input.bool(false, "Bold text", group = G_M2C)
+c_itl = input.bool(true, "Italic text", group = G_M2C)
+c_val = input.string("On", "Text vertical align", options = ["Above", "On", "Below"], group = G_M2C)
+c_hal = input.string("Right", "Text horizontal align", options = ["Left", "Center", "Right"], group = G_M2C)
+
+G_M2D = "11d - Model: stop styling"
+d_col = input.color(color.new(#ef5350, 0), "Line colour", group = G_M2D, inline = "d1")
+d_opa = input.int(20, "", minval = 0, maxval = 100, group = G_M2D, inline = "d1", tooltip = "Transparency of the line, 0 = solid.")
+d_thk = input.int(1, "Thickness", minval = 1, maxval = 4, group = G_M2D)
+d_sty = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_M2D)
+d_prc = input.bool(true, "Put the price in the text", group = G_M2D, tooltip = "A drawn line cannot print its price on the price axis in Pine. This writes the price into the label text instead.")
+d_txt = input.string("STOP", "Text", group = G_M2D)
+d_tcl = input.color(color.new(#ef5350, 0), "Text colour", group = G_M2D)
+d_tsz = input.int(14, "Text size", minval = 6, maxval = 36, group = G_M2D)
+d_bld = input.bool(false, "Bold text", group = G_M2D)
+d_itl = input.bool(false, "Italic text", group = G_M2D)
+d_val = input.string("Below", "Text vertical align", options = ["Above", "On", "Below"], group = G_M2D)
+d_hal = input.string("Right", "Text horizontal align", options = ["Left", "Center", "Right"], group = G_M2D)
+
+m2_sty(string s) => s == "Solid" ? line.style_solid : s == "Dashed" ? line.style_dashed : line.style_dotted
+m2_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+m2_lblSty(string v) => v == "Above" ? label.style_label_down : v == "Below" ? label.style_label_up : label.style_none
+m2_align(string h) => h == "Left" ? text.align_left : h == "Right" ? text.align_right : text.align_center
+m2_cap(string t, bool showPx, float px) => showPx ? (t == "" ? str.tostring(px, format.mintick) : t + "  " + str.tostring(px, format.mintick)) : t
+
+type m2obj
+    line  ln
+    label lb
+    float px
+    float stopPx
+    float tpPx
+    bool  shrt
+    bool  frz
+    int   bx0
+
+m2_make(float px, int x1, color col, int opa, int thk, string sty, bool showPx, string txt, color tcl, int tsz, bool bld, bool itl, string val, string hal, float stopPx, float tpPx, bool shrt) =>
+    line  L = line.new(x1, px, n, px, xloc = xloc.bar_index, color = color.new(col, opa), width = thk, style = m2_sty(sty))
+    label B = label.new(n, px, m2_cap(txt, showPx, px), xloc = xloc.bar_index, style = m2_lblSty(val), color = color(na), textcolor = tcl, size = tsz, textalign = m2_align(hal), text_formatting = m2_fmt(bld, itl))
+    m2obj.new(L, B, px, stopPx, tpPx, shrt, false, x1)
+
+m2_walk(m2obj o) =>
+    if not na(o.ln) and not o.frz
+        bool done = false
+        if m2Freeze and not na(o.stopPx) and not na(o.tpPx)
+            done := o.shrt ? (high >= o.stopPx or low <= o.tpPx) : (low <= o.stopPx or high >= o.tpPx)
+        int xEnd = o.bx0 + m2Run
+        int x2   = math.min(n, xEnd)
+        o.ln.set_x2(x2)
+        o.lb.set_x(x2)
+        if done or n >= xEnd
+            o.frz := true
+
+var array<m2obj> m2live = array.new<m2obj>()
+
+m2_add(m2obj o) =>
+    m2live.push(o)
+    while m2live.size() > 60
+        m2obj g = m2live.shift()
+        line.delete(g.ln)
+        label.delete(g.lb)
+
+var float m2SwpHiPx = na
+var int   m2SwpHiBx = na
+var float m2SwpHiLo = na          // running displacement low since that sweep
+var float m2SwpLoPx = na
+var int   m2SwpLoBx = na
+var float m2SwpLoHi = na          // running displacement high since that sweep
+
+if bearSfpNow
+    m2SwpHiPx := high
+    m2SwpHiBx := n
+    m2SwpHiLo := low
+else if not na(m2SwpHiBx)
+    m2SwpHiLo := math.min(m2SwpHiLo, low)
+
+if bullSfpNow
+    m2SwpLoPx := low
+    m2SwpLoBx := n
+    m2SwpLoHi := high
+else if not na(m2SwpLoBx)
+    m2SwpLoHi := math.max(m2SwpLoHi, high)
+
+var float m2BeTop = na
+var float m2BeBot = na
+var float m2BeCE  = na
+var bool  m2BeE2  = false
+var bool  m2BeLive = false
+
+var float m2BuTop = na
+var float m2BuBot = na
+var float m2BuCE  = na
+var bool  m2BuE2  = false
+var bool  m2BuLive = false
+
+var bool m2e1BearNow = false
+var bool m2e2BearNow = false
+var bool m2e1BullNow = false
+var bool m2e2BullNow = false
+m2e1BearNow := false
+m2e2BearNow := false
+m2e1BullNow := false
+m2e2BullNow := false
+
+if m2On and m2E1On and alertBearIFVG and not na(m2SwpHiBx) and (n - m2SwpHiBx) <= m2Leash
+    float t = na
+    float b = na
+    if aIFVGs.size() > 0
+        for i = 0 to aIFVGs.size() - 1
+            FVG f = aIFVGs.get(i)
+            if na(t) and f.is_bull
+                t := f.top
+                b := f.bottom
+    if not na(t)
+        m2BeTop  := t
+        m2BeBot  := b
+        m2BeCE   := (t + b) / 2.0
+        m2BeE2   := false
+        m2BeLive := true
+        m2e1BearNow := true
+        float x1e = close
+        float x1s = x1e + m2StopTk * syminfo.mintick
+        float x1t = x1e - m2TpTk   * syminfo.mintick
+        m2_add(m2_make(x1e, n, a_col, a_opa, a_thk, a_sty, a_prc, a_txt + " SHORT", a_tcl, a_tsz, a_bld, a_itl, a_val, a_hal, x1s, x1t, true))
+        if m2StopOn
+            m2_add(m2_make(x1s, n, d_col, d_opa, d_thk, d_sty, d_prc, d_txt, d_tcl, d_tsz, d_bld, d_itl, d_val, d_hal, x1s, x1t, true))
+        if m2TgtOn
+            m2_add(m2_make(x1t, n, c_col, c_opa, c_thk, c_sty, c_prc, "TP", c_tcl, c_tsz, c_bld, c_itl, c_val, c_hal, x1s, x1t, true))
+
+if m2On and m2E1On and alertBullIFVG and not na(m2SwpLoBx) and (n - m2SwpLoBx) <= m2Leash
+    float t = na
+    float b = na
+    if aIFVGs.size() > 0
+        for i = 0 to aIFVGs.size() - 1
+            FVG f = aIFVGs.get(i)
+            if na(t) and not f.is_bull
+                t := f.top
+                b := f.bottom
+    if not na(t)
+        m2BuTop  := t
+        m2BuBot  := b
+        m2BuCE   := (t + b) / 2.0
+        m2BuE2   := false
+        m2BuLive := true
+        m2e1BullNow := true
+        float y1e = close
+        float y1s = y1e - m2StopTk * syminfo.mintick
+        float y1t = y1e + m2TpTk   * syminfo.mintick
+        m2_add(m2_make(y1e, n, a_col, a_opa, a_thk, a_sty, a_prc, a_txt + " LONG", a_tcl, a_tsz, a_bld, a_itl, a_val, a_hal, y1s, y1t, false))
+        if m2StopOn
+            m2_add(m2_make(y1s, n, d_col, d_opa, d_thk, d_sty, d_prc, d_txt, d_tcl, d_tsz, d_bld, d_itl, d_val, d_hal, y1s, y1t, false))
+        if m2TgtOn
+            m2_add(m2_make(y1t, n, c_col, c_opa, c_thk, c_sty, c_prc, "TP", c_tcl, c_tsz, c_bld, c_itl, c_val, c_hal, y1s, y1t, false))
+
+if m2On and m2E2On and m2BeLive and not m2BeE2 and barstate.isconfirmed
+    bool intoGap  = high >= m2BeBot
+    bool bodyOk   = math.max(open, close) < m2BeCE
+    bool wickOk   = m2CETouch or high < m2BeCE
+    bool killed   = math.max(open, close) >= m2BeCE
+    if killed
+        m2BeLive := false
+    else if intoGap and bodyOk and wickOk
+        m2BeE2 := true
+        m2e2BearNow := true
+        float x2e = close
+        float x2s = x2e + m2StopTk * syminfo.mintick
+        float x2t = x2e - m2TpTk   * syminfo.mintick
+        m2_add(m2_make(x2e, n, b_col, b_opa, b_thk, b_sty, b_prc, b_txt + " SHORT", b_tcl, b_tsz, b_bld, b_itl, b_val, b_hal, x2s, x2t, true))
+        if m2StopOn
+            m2_add(m2_make(x2s, n, d_col, d_opa, d_thk, d_sty, d_prc, d_txt, d_tcl, d_tsz, d_bld, d_itl, d_val, d_hal, x2s, x2t, true))
+        if m2TgtOn
+            m2_add(m2_make(x2t, n, c_col, c_opa, c_thk, c_sty, c_prc, "TP", c_tcl, c_tsz, c_bld, c_itl, c_val, c_hal, x2s, x2t, true))
+
+if m2On and m2E2On and m2BuLive and not m2BuE2 and barstate.isconfirmed
+    bool intoGap  = low <= m2BuTop
+    bool bodyOk   = math.min(open, close) > m2BuCE
+    bool wickOk   = m2CETouch or low > m2BuCE
+    bool killed   = math.min(open, close) <= m2BuCE
+    if killed
+        m2BuLive := false
+    else if intoGap and bodyOk and wickOk
+        m2BuE2 := true
+        m2e2BullNow := true
+        float y2e = close
+        float y2s = y2e - m2StopTk * syminfo.mintick
+        float y2t = y2e + m2TpTk   * syminfo.mintick
+        m2_add(m2_make(y2e, n, b_col, b_opa, b_thk, b_sty, b_prc, b_txt + " LONG", b_tcl, b_tsz, b_bld, b_itl, b_val, b_hal, y2s, y2t, false))
+        if m2StopOn
+            m2_add(m2_make(y2s, n, d_col, d_opa, d_thk, d_sty, d_prc, d_txt, d_tcl, d_tsz, d_bld, d_itl, d_val, d_hal, y2s, y2t, false))
+        if m2TgtOn
+            m2_add(m2_make(y2t, n, c_col, c_opa, c_thk, c_sty, c_prc, "TP", c_tcl, c_tsz, c_bld, c_itl, c_val, c_hal, y2s, y2t, false))
+
+if m2live.size() > 0
+    for i = 0 to m2live.size() - 1
+        m2_walk(m2live.get(i))
+
+alertcondition(m2e1BearNow, title = "Model 2 | Entry 1 SHORT (inversion close)", message = "Sweep then bearish IFVG inversion close on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(m2e1BullNow, title = "Model 2 | Entry 1 LONG (inversion close)",  message = "Sweep then bullish IFVG inversion close on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(m2e2BearNow, title = "Model 2 | Entry 2 SHORT (retest, CE held)", message = "Bearish IFVG retest with the body closing below the CE on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(m2e2BullNow, title = "Model 2 | Entry 2 LONG (retest, CE held)",  message = "Bullish IFVG retest with the body closing above the CE on {{ticker}} ({{interval}}). Confluence only.")
+
+if m2e1BearNow
+    alert("MODEL 2 | ENTRY 1 | SHORT | " + syminfo.ticker + " " + timeframe.period +
+         " | high swept at " + str.tostring(m2SwpHiPx, format.mintick) +
+         " then a bullish FVG inverted, close past it at " + str.tostring(close, format.mintick) +
+         " | gap " + str.tostring(m2BeBot, format.mintick) + "-" + str.tostring(m2BeTop, format.mintick) +
+         ", CE " + str.tostring(m2BeCE, format.mintick) +
+         " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+         " | stop " + str.tostring(close + m2StopTk * syminfo.mintick, format.mintick) +
+         " | target " + str.tostring(close - m2TpTk * syminfo.mintick, format.mintick) +
+         " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+if m2e1BullNow
+    alert("MODEL 2 | ENTRY 1 | LONG | " + syminfo.ticker + " " + timeframe.period +
+         " | low swept at " + str.tostring(m2SwpLoPx, format.mintick) +
+         " then a bearish FVG inverted, close past it at " + str.tostring(close, format.mintick) +
+         " | gap " + str.tostring(m2BuBot, format.mintick) + "-" + str.tostring(m2BuTop, format.mintick) +
+         ", CE " + str.tostring(m2BuCE, format.mintick) +
+         " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+         " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+if m2e2BearNow
+    alert("MODEL 2 | ENTRY 2 | SHORT | " + syminfo.ticker + " " + timeframe.period +
+         " | retest of the inverted gap " + str.tostring(m2BeBot, format.mintick) + "-" + str.tostring(m2BeTop, format.mintick) +
+         ", body closed at " + str.tostring(close, format.mintick) + " below the CE " + str.tostring(m2BeCE, format.mintick) +
+         " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+         " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+if m2e2BullNow
+    alert("MODEL 2 | ENTRY 2 | LONG | " + syminfo.ticker + " " + timeframe.period +
+         " | retest of the inverted gap " + str.tostring(m2BuBot, format.mintick) + "-" + str.tostring(m2BuTop, format.mintick) +
+         ", body closed at " + str.tostring(close, format.mintick) + " above the CE " + str.tostring(m2BuCE, format.mintick) +
+         " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", TZ) + " ET" +
+         " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+// PART 3 - ENTRY MODEL 3: VALID PULLBACK / PROTECTIVE LEVEL -> FIRST FVG -> RETEST
+G_M3 = "12 - Entry model 3: valid pullback / protective level -> first FVG -> retest"
+M3_BOTH = "Valid pullback or new protective level"
+M3_PB   = "Valid pullback only"
+M3_PROT = "New protective level only"
+m3On   = input.bool(true, "Run this entry model", group = G_M3)
+m3FromPb = input.bool(false, "Use the gap made by the move away from the pullback's high / low", group = G_M3, tooltip = "OFF = the old behaviour: the first gap after the valid pullback prints, and the setup ends if that gap is run through.")
+m3E1On = input.bool(true, "Entry 1: a wick reaches this % of the gap", inline = "e1", group = G_M3)
+m3P1   = input.float(25, "", minval = 0, maxval = 100, inline = "e1", group = G_M3)
+m3E2On = input.bool(true, "Entry 2: a wick reaches this % of the gap", inline = "e2", group = G_M3)
+m3P2   = input.float(50, "", minval = 0, maxval = 100, inline = "e2", group = G_M3)
+m3Body = input.bool(false, "The candle must also close back outside the gap", group = G_M3)
+m3Kill = input.bool(true, "Remove the setup when price goes through the whole gap", group = G_M3)
+M3_KW = "Price trades through it (wick)"
+M3_KC = "A candle closes through it"
+m3KillBy  = input.string(M3_KW, "The gap is gone when", options = [M3_KW, M3_KC], group = G_M3)
+m3KillAft = input.bool(true, "Also remove it when that happens after an entry was given", group = G_M3, tooltip = "ON = the gap, its levels and its entry lines come off the chart whenever price goes through the whole gap, until the next setup starts. OFF = a gap that already gave an entry on an earlier candle stays on the chart as a record. The results table counts the entry either way.")
+m3N    = input.int(5, "Setups to show", minval = 1, maxval = 50, group = G_M3)
+m3TxOn = input.bool(true, "Write the entry text at the retest", group = G_M3)
+m3Tx1  = input.string("ENTRY", "Text - entry 1", inline = "tx", group = G_M3)
+m3Tx2  = input.string("ENTRY", "entry 2", inline = "tx", group = G_M3)
+m3TxU  = input.color(color.lime, "Entry text color - long", inline = "tc", group = G_M3)
+m3TxD  = input.color(color.red, "short", inline = "tc", group = G_M3)
+m3TxS  = input.int(14, "Entry text size", minval = 6, maxval = 60, inline = "tf", group = G_M3)
+m3TxB  = input.bool(true, "Bold", inline = "tf", group = G_M3)
+m3TxI  = input.bool(false, "Italic", inline = "tf", group = G_M3)
+M3_RIGHT  = "Right of the level text"
+M3_CANDLE = "At the entry candle (as before)"
+m3TxPos = input.string(M3_RIGHT, "Entry text position", options = [M3_RIGHT, M3_CANDLE], group = G_M3)
+m3TxPad = input.int(-1, "Entry text: move it right (+) or left (-)", minval = -40, maxval = 80, group = G_M3, tooltip = "The entry text is pushed right by the width of the level text. If the two touch or sit too far apart on your screen, adjust it here.")
+m3ElOn  = input.bool(true, "Entry line: horizontal line at the entry level", inline = "el", group = G_M3)
+m3ElC   = input.color(color.white, "", inline = "el", group = G_M3)
+m3ElO   = input.int(100, "Entry line opacity %", minval = 0, maxval = 100, inline = "el2", group = G_M3)
+m3ElW   = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "el2", group = G_M3)
+m3ElS   = input.string("Solid", "Entry line style", options = ["Solid", "Dashed", "Dotted"], group = G_M3)
+
+G_M3A = "12a - Model 3: the FVG box (walks with price until the setup ends)"
+m3BxOn = input.bool(true, "Show", group = G_M3A)
+m3BxU  = input.color(color.lime, "Color - bullish gap", inline = "c", group = G_M3A)
+m3BxD  = input.color(color.red, "bearish gap", inline = "c", group = G_M3A)
+m3BxBO = input.int(100, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_M3A)
+m3BxW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_M3A)
+m3BxS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_M3A)
+m3BxF  = input.bool(true, "Background fill", inline = "f", group = G_M3A)
+m3BxFO = input.int(15, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_M3A)
+m3BxT  = input.string("FVG", "Text", group = G_M3A)
+m3BxTC = input.color(color.silver, "Text color", inline = "t", group = G_M3A)
+m3BxTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_M3A)
+m3BxB  = input.bool(false, "Bold", inline = "g", group = G_M3A)
+m3BxI  = input.bool(false, "Italic", inline = "g", group = G_M3A)
+m3BxV  = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "a", group = G_M3A)
+m3BxH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_M3A)
+
+G_M3B = "12b - Model 3: entry 1 level line"
+maOn = input.bool(true, "Show", group = G_M3B)
+maC  = input.color(color.yellow, "Color", inline = "c", group = G_M3B)
+maO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = G_M3B)
+maW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = G_M3B)
+maS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = G_M3B)
+maP  = input.bool(false, "Price label: write the price beside the text", group = G_M3B)
+maT  = input.string("25%", "Text", group = G_M3B)
+maTC = input.color(color.yellow, "Text color", inline = "t", group = G_M3B)
+maTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_M3B)
+maB  = input.bool(false, "Bold", inline = "f", group = G_M3B)
+maI  = input.bool(false, "Italic", inline = "f", group = G_M3B)
+maV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = G_M3B)
+maH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_M3B)
+St sM1 = St.new(maOn, color.new(maC, 100 - maO), maW, maS, maP, maT, maTC, maTS, maB, maI, maV, maH)
+
+G_M3C = "12c - Model 3: entry 2 level line"
+mbOn = input.bool(true, "Show", group = G_M3C)
+mbC  = input.color(color.orange, "Color", inline = "c", group = G_M3C)
+mbO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = G_M3C)
+mbW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = G_M3C)
+mbS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = G_M3C)
+mbP  = input.bool(false, "Price label: write the price beside the text", group = G_M3C)
+mbT  = input.string("50%", "Text", group = G_M3C)
+mbTC = input.color(color.orange, "Text color", inline = "t", group = G_M3C)
+mbTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_M3C)
+mbB  = input.bool(false, "Bold", inline = "f", group = G_M3C)
+mbI  = input.bool(false, "Italic", inline = "f", group = G_M3C)
+mbV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = G_M3C)
+mbH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_M3C)
+St sM2 = St.new(mbOn, color.new(mbC, 100 - mbO), mbW, mbS, mbP, mbT, mbTC, mbTS, mbB, mbI, mbV, mbH)
+
+G_M3D = "12d - Model 3: stop line (PART 1's protective level)"
+msOn = input.bool(true, "Show", group = G_M3D)
+msC  = input.color(color.red, "Color", inline = "c", group = G_M3D)
+msO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = G_M3D)
+msW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = G_M3D)
+msS  = input.string("Dotted", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = G_M3D)
+msP  = input.bool(true, "Price label: write the price beside the text", group = G_M3D)
+msT  = input.string("STOP", "Text", group = G_M3D)
+msTC = input.color(color.red, "Text color", inline = "t", group = G_M3D)
+msTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_M3D)
+msB  = input.bool(false, "Bold", inline = "f", group = G_M3D)
+msI  = input.bool(false, "Italic", inline = "f", group = G_M3D)
+msV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = G_M3D)
+msH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_M3D)
+St sMS = St.new(msOn, color.new(msC, 100 - msO), msW, msS, msP, msT, msTC, msTS, msB, msI, msV, msH)
+
+type M3
+    box bx
+    Lv l1
+    Lv l2
+    Lv st
+    Lv e1 = na
+    Lv e2 = na
+
+m3_lvl(St s, float y, int t0) =>
+    Lv v = s.mk(y)
+    v.x1 := t0
+    if not na(v.ln)
+        v.ln.set_x1(t0)
+    v
+
+m3_delLv(Lv v) =>
+    if not na(v)
+        line.delete(v.ln)
+        label.delete(v.lb)
+
+m3_del(M3 o) =>
+    box.delete(o.bx)
+    m3_delLv(o.l1)
+    m3_delLv(o.l2)
+    m3_delLv(o.st)
+    m3_delLv(o.e1)
+    m3_delLv(o.e2)
+
+m3_entry(Lv lv, St s, float y, string txt, bool up) =>
+    Lv e = Lv.new(na, na, time, y)
+    if not na(lv)
+        e.x1 := lv.x1
+    if m3ElOn
+        e.ln := line.new(e.x1, y, time, y, xloc = xloc.bar_time, color = color.new(m3ElC, 100 - m3ElO), width = m3ElW, style = f_ls(m3ElS))
+    if m3TxOn and m3TxPos == M3_RIGHT
+        string lvTxt = s.on ? s.txt + (s.px ? (s.txt == "" ? "" : "  ") + str.tostring(y, format.mintick) : "") : ""
+        bool beside = s.on and s.ha == "Right" and s.va == "Middle"
+        int pad = math.max(0, (beside ? int(math.round(str.length(lvTxt) * 0.62)) + 2 : 0) + m3TxPad)
+        string sp = ""
+        if pad > 0
+            for i = 1 to pad
+                sp += " "
+        int lx = time
+        if not na(lv)
+            if not na(lv.lb)
+                lx := label.get_x(lv.lb)
+        e.lb := label.new(lx, y, sp + txt, xloc = xloc.bar_time, style = label.style_label_left, color = color(na), textcolor = up ? m3TxU : m3TxD, size = m3TxS, text_formatting = f_fmt(m3TxB, m3TxI))
+    e
+
+m3_follow(Lv e, Lv lv) =>
+    if not na(e)
+        line.set_x2(e.ln, time)
+        int lx = time
+        if not na(lv)
+            if not na(lv.lb)
+                lx := label.get_x(lv.lb)
+        label.set_x(e.lb, lx)
+
+var int   m3Dir    = 0
+var bool  m3Live   = false
+var int   m3ArmBar = na
+var bool  m3Gap    = false
+var int   m3GapBar = na
+var float m3Top    = na
+var float m3Bot    = na
+var float m3L1     = na
+var float m3L2     = na
+var bool  m3Hit1   = false
+var bool  m3Hit2   = false
+var M3    m3Cur    = na
+var array<M3>    m3Arr  = array.new<M3>()
+var array<label> m3Tags = array.new<label>()
+bool m3Long1  = false
+bool m3Long2  = false
+bool m3Short1 = false
+bool m3Short2 = false
+
+bool m3Pb      = vOn and ev == 3
+bool m3ArmNow  = m3On and tr != 0 and m3Pb and not na(protS)
+if m3ArmNow
+    bool m3Redo = m3FromPb and m3Live and not m3Hit1 and not m3Hit2
+    if m3Redo and m3Gap and not na(m3Cur)
+        m3_del(m3Cur)
+        if m3Arr.size() > 0
+            m3Arr.pop()
+    if not m3Live or tr != m3Dir or m3Redo
+        m3Dir    := tr
+        m3Live   := true
+        m3ArmBar := bar_index
+        m3Gap    := false
+        m3Hit1   := false
+        m3Hit2   := false
+        m3Cur    := na
+if m3Live and (not m3On or not vOn or tr != m3Dir)
+    m3Live := false
+    if m3Gap and not na(m3Cur) and not m3Hit1 and not m3Hit2
+        m3_del(m3Cur)
+        if m3Arr.size() > 0
+            m3Arr.pop()
+        m3Cur := na
+if vOn and ev == 5 and m3Live
+    m3Live := false
+    if m3Gap and not na(m3Cur) and not m3Hit1 and not m3Hit2
+        m3_del(m3Cur)
+        if m3Arr.size() > 0
+            m3Arr.pop()
+        m3Cur := na
+
+if m3Live and not m3Gap and barstate.isconfirmed and bar_index > m3ArmBar
+    bool m3Up = m3Dir > 0
+    bool m3PbOk = not m3FromPb or na(pb) or na(pbT) or time[2] >= pbT
+    if m3PbOk and (m3Up ? low > high[2] : high < low[2])
+        m3Gap    := true
+        m3GapBar := bar_index
+        m3Top    := m3Up ? low : low[2]
+        m3Bot    := m3Up ? high[2] : high
+        float m3Sz = m3Top - m3Bot
+        m3L1 := m3Up ? m3Top - m3Sz * m3P1 / 100.0 : m3Bot + m3Sz * m3P1 / 100.0
+        m3L2 := m3Up ? m3Top - m3Sz * m3P2 / 100.0 : m3Bot + m3Sz * m3P2 / 100.0
+        M3 m3New = M3.new(na, na, na, na)
+        if m3BxOn
+            color m3Col = m3Up ? m3BxU : m3BxD
+            m3New.bx := box.new(time[2], m3Top, time, m3Bot, xloc = xloc.bar_time, border_color = color.new(m3Col, 100 - m3BxBO), border_width = m3BxW, border_style = f_ls(m3BxS), bgcolor = m3BxF ? color.new(m3Col, 100 - m3BxFO) : color(na), text = m3BxT, text_color = m3BxTC, text_size = m3BxTS, text_formatting = f_fmt(m3BxB, m3BxI), text_halign = m3BxH == "Left" ? text.align_left : m3BxH == "Center" ? text.align_center : text.align_right, text_valign = m3BxV == "Top" ? text.align_top : m3BxV == "Bottom" ? text.align_bottom : text.align_center)
+        if m3E1On
+            m3New.l1 := m3_lvl(sM1, m3L1, time[2])
+        if m3E2On
+            m3New.l2 := m3_lvl(sM2, m3L2, time[2])
+        m3New.st := m3_lvl(sMS, protS, time)
+        m3Cur := m3New
+        m3Arr.push(m3New)
+        while m3Arr.size() > m3N
+            m3_del(m3Arr.shift())
+
+if m3Live and m3Gap and not na(m3Cur)
+    box.set_right(m3Cur.bx, time)
+    m3Cur.l1.walk(sM1)
+    m3Cur.l2.walk(sM2)
+    Lv m3Sv = m3Cur.st
+    if not na(m3Sv)
+        if not na(protS) and m3Sv.y != protS
+            m3_delLv(m3Sv)
+            m3Cur.st := m3_lvl(sMS, protS, time)
+    m3Cur.st.walk(sMS)
+    m3_follow(m3Cur.e1, m3Cur.l1)
+    m3_follow(m3Cur.e2, m3Cur.l2)
+
+if m3Kill and m3Gap and not na(m3Cur) and barstate.isconfirmed and bar_index > m3GapBar
+    bool m3KUp   = m3Dir > 0
+    bool m3Thru  = m3KillBy == M3_KW ? (m3KUp ? low < m3Bot : high > m3Top) : (m3KUp ? close < m3Bot : close > m3Top)
+    if m3Thru and (m3Live or m3KillAft)
+        m3_del(m3Cur)
+        if m3Arr.size() > 0
+            m3Arr.pop()
+        m3Cur  := na
+        if m3FromPb and m3Live and valid and tr == m3Dir and not m3Hit1 and not m3Hit2
+            m3Gap := false
+        else
+            m3Live := false
+
+if m3Live and m3Gap and barstate.isconfirmed and bar_index > m3GapBar
+    bool m3U = m3Dir > 0
+    bool m3BodyOk = not m3Body or (m3U ? close > m3Top : close < m3Bot)
+    if m3E1On and not m3Hit1 and m3BodyOk and (m3U ? low <= m3L1 : high >= m3L1)
+        m3Hit1 := true
+        m3Long1 := m3U
+        m3Short1 := not m3U
+        m3Cur.e1 := m3_entry(m3Cur.l1, sM1, m3L1, m3Tx1, m3U)
+        if m3TxOn and m3TxPos == M3_CANDLE
+            m3Tags.push(label.new(time, m3L1, m3Tx1, xloc = xloc.bar_time, style = m3U ? label.style_label_up : label.style_label_down, color = color(na), textcolor = m3U ? m3TxU : m3TxD, size = m3TxS, text_formatting = f_fmt(m3TxB, m3TxI)))
+    if m3E2On and not m3Hit2 and m3BodyOk and (m3U ? low <= m3L2 : high >= m3L2)
+        m3Hit2 := true
+        m3Long2 := m3U
+        m3Short2 := not m3U
+        m3Cur.e2 := m3_entry(m3Cur.l2, sM2, m3L2, m3Tx2, m3U)
+        if m3TxOn and m3TxPos == M3_CANDLE
+            m3Tags.push(label.new(time, m3L2, m3Tx2, xloc = xloc.bar_time, style = m3U ? label.style_label_up : label.style_label_down, color = color(na), textcolor = m3U ? m3TxU : m3TxD, size = m3TxS, text_formatting = f_fmt(m3TxB, m3TxI)))
+    while m3Tags.size() > m3N * 2
+        label.delete(m3Tags.shift())
+    if (not m3E1On or m3Hit1) and (not m3E2On or m3Hit2)
+        m3Live := false
+
+if m3Long1
+    alert("ENTRY MODEL 3 | LONG | entry 1 | " + syminfo.ticker + " " + timeframe.period + " | wick to " + str.tostring(m3L1, format.mintick) + " in the first FVG after the valid pullback / protective level | stop " + str.tostring(protS, format.mintick), alert.freq_once_per_bar_close)
+if m3Long2
+    alert("ENTRY MODEL 3 | LONG | entry 2 | " + syminfo.ticker + " " + timeframe.period + " | wick to " + str.tostring(m3L2, format.mintick) + " in the first FVG after the valid pullback / protective level | stop " + str.tostring(protS, format.mintick), alert.freq_once_per_bar_close)
+if m3Short1
+    alert("ENTRY MODEL 3 | SHORT | entry 1 | " + syminfo.ticker + " " + timeframe.period + " | wick to " + str.tostring(m3L1, format.mintick) + " in the first FVG after the valid pullback / protective level | stop " + str.tostring(protS, format.mintick), alert.freq_once_per_bar_close)
+if m3Short2
+    alert("ENTRY MODEL 3 | SHORT | entry 2 | " + syminfo.ticker + " " + timeframe.period + " | wick to " + str.tostring(m3L2, format.mintick) + " in the first FVG after the valid pullback / protective level | stop " + str.tostring(protS, format.mintick), alert.freq_once_per_bar_close)
+alertcondition(m3Long1,  title = "Model 3 | Entry 1 LONG (FVG retest)",  message = "Model 3 long, entry 1: wick into the first FVG after the valid pullback / protective level")
+alertcondition(m3Long2,  title = "Model 3 | Entry 2 LONG (FVG retest)",  message = "Model 3 long, entry 2: wick into the first FVG after the valid pullback / protective level")
+alertcondition(m3Short1, title = "Model 3 | Entry 1 SHORT (FVG retest)", message = "Model 3 short, entry 1: wick into the first FVG after the valid pullback / protective level")
+alertcondition(m3Short2, title = "Model 3 | Entry 2 SHORT (FVG retest)", message = "Model 3 short, entry 2: wick into the first FVG after the valid pullback / protective level")
+
+// PART 3B - MODEL 3 RESULTS TABLE
+G_M3S = "12e - Model 3: results table"
+m3sOn   = input.bool(true, "Show the results table", group = G_M3S)
+m3sDays = input.int(90, "Days to count", minval = 1, maxval = 3650, group = G_M3S)
+m3sR    = input.float(1.0, "Target, in multiples of the risk", minval = 0.1, step = 0.1, group = G_M3S)
+m3sPos  = input.string("Bottom right", "Position", options = ["Top left", "Top center", "Top right", "Middle left", "Middle center", "Middle right", "Bottom left", "Bottom center", "Bottom right"], group = G_M3S)
+m3sTS   = input.int(14, "Text size", minval = 6, maxval = 60, group = G_M3S)
+m3sTC   = input.color(color.white, "Text color", inline = "c", group = G_M3S)
+m3sBG   = input.color(color.new(color.black, 20), "Background", inline = "c", group = G_M3S)
+m3sWC   = input.color(color.lime, "Wins color", inline = "d", group = G_M3S)
+m3sLC   = input.color(color.red, "Losses color", inline = "d", group = G_M3S)
+m3sB    = input.bool(false, "Bold", inline = "f", group = G_M3S)
+m3sI    = input.bool(false, "Italic", inline = "f", group = G_M3S)
+
+type M3T
+    int   which
+    int   dir
+    float e
+    float st
+    float tg
+    int   bar
+    bool  inWin
+
+var array<M3T> m3sOpen = array.new<M3T>()
+var int m3sW1 = 0
+var int m3sL1 = 0
+var int m3sW2 = 0
+var int m3sL2 = 0
+var int m3sT0 = time
+int m3sFrom = timenow - m3sDays * 86400000
+
+m3s_add(int which, int d, float e, float stp) =>
+    if not na(e) and not na(stp)
+        if d > 0 ? stp < e : stp > e
+            float risk = math.abs(e - stp)
+            m3sOpen.push(M3T.new(which, d, e, stp, d > 0 ? e + risk * m3sR : e - risk * m3sR, bar_index, time >= m3sFrom))
+
+if m3Long1 or m3Short1
+    m3s_add(1, m3Long1 ? 1 : -1, m3L1, protS)
+if m3Long2 or m3Short2
+    m3s_add(2, m3Long2 ? 1 : -1, m3L2, protS)
+
+if barstate.isconfirmed and m3sOpen.size() > 0
+    for i = m3sOpen.size() - 1 to 0
+        M3T m3t = m3sOpen.get(i)
+        bool m3HitS = m3t.dir > 0 ? low <= m3t.st : high >= m3t.st
+        bool m3HitT = bar_index > m3t.bar and (m3t.dir > 0 ? high >= m3t.tg : low <= m3t.tg)
+        if m3HitS or m3HitT
+            if m3t.inWin
+                if m3HitS
+                    if m3t.which == 1
+                        m3sL1 += 1
+                    else
+                        m3sL2 += 1
+                else
+                    if m3t.which == 1
+                        m3sW1 += 1
+                    else
+                        m3sW2 += 1
+            m3sOpen.remove(i)
+
+m3s_pos(string p) =>
+    p == "Top left" ? position.top_left : p == "Top center" ? position.top_center : p == "Top right" ? position.top_right : p == "Middle left" ? position.middle_left : p == "Middle center" ? position.middle_center : p == "Middle right" ? position.middle_right : p == "Bottom left" ? position.bottom_left : p == "Bottom center" ? position.bottom_center : position.bottom_right
+
+var table m3sTbl = table.new(m3s_pos(m3sPos), 7, 5, border_width = 1, border_color = color.new(color.gray, 60))
+
+m3s_cell(int c, int r, string tx, color tc) =>
+    table.cell(m3sTbl, c, r, tx, text_color = tc, text_size = m3sTS, text_formatting = f_fmt(m3sB, m3sI), bgcolor = m3sBG)
+
+m3s_row(int r, string nm, int w, int l, int o) =>
+    int n = w + l
+    float net = w * m3sR - l
+    m3s_cell(0, r, nm, m3sTC)
+    m3s_cell(1, r, str.tostring(n), m3sTC)
+    m3s_cell(2, r, str.tostring(w), m3sWC)
+    m3s_cell(3, r, str.tostring(l), m3sLC)
+    m3s_cell(4, r, n > 0 ? str.tostring(100.0 * w / n, "#.#") + "%" : "-", m3sTC)
+    m3s_cell(5, r, str.tostring(o), m3sTC)
+    m3s_cell(6, r, str.tostring(net, "#.##") + " R", net >= 0 ? m3sWC : m3sLC)
+
+if barstate.islast and m3sOn
+    int m3sO1 = 0
+    int m3sO2 = 0
+    if m3sOpen.size() > 0
+        for i = 0 to m3sOpen.size() - 1
+            M3T m3o = m3sOpen.get(i)
+            if m3o.inWin
+                if m3o.which == 1
+                    m3sO1 += 1
+                else
+                    m3sO2 += 1
+    float m3sHave = (timenow - m3sT0) / 86400000.0
+    m3s_cell(0, 0, "FVG setup (model 3) | last " + str.tostring(m3sDays) + " days | target " + str.tostring(m3sR, "#.##") + " R | history on this chart: " + str.tostring(math.min(m3sHave, m3sDays), "#.#") + " days", m3sTC)
+    table.merge_cells(m3sTbl, 0, 0, 6, 0)
+    m3s_cell(0, 1, "", m3sTC)
+    m3s_cell(1, 1, "Trades", m3sTC)
+    m3s_cell(2, 1, "Wins", m3sWC)
+    m3s_cell(3, 1, "Losses", m3sLC)
+    m3s_cell(4, 1, "Win %", m3sTC)
+    m3s_cell(5, 1, "Open", m3sTC)
+    m3s_cell(6, 1, "Net", m3sTC)
+    m3s_row(2, m3Tx1, m3sW1, m3sL1, m3sO1)
+    m3s_row(3, m3Tx2, m3sW2, m3sL2, m3sO2)
+    m3s_row(4, "Both", m3sW1 + m3sW2, m3sL1 + m3sL2, m3sO1 + m3sO2)
+// PART 4 - UNICORN: BREAKER BLOCK (1) + FAIR VALUE GAP OVER IT (2)
+G_UQ = "13 - Unicorn: breaker block (1) + fair value gap over it (2)"
+UQ_FC = "A candle closes through it (the Unicorn is over)"
+UQ_FT = "Price trades back into it (first return)"
+uqOn      = input.bool(true, "Run the Unicorn block", group = G_UQ)
+uqPiv     = input.int(8, "Swing length, bars each side  (same as the sweep section's 8)", minval = 1, maxval = 20, group = G_UQ)
+uqGapMin  = input.float(3.0, "Smallest gap in points, wick to wick", minval = 0, step = 0.25, group = G_UQ, tooltip = "Points of this chart's price, so 3 suits NQ / MNQ. Set it to 0 to take every gap.")
+uqVI      = input.bool(true, "Anchor the gap to the bodies when a volume imbalance exists", group = G_UQ, tooltip = "When candle bodies leave a volume imbalance, the gap edge uses the body and not the wick. The gap must still exist wick to wick.")
+uqLate    = input.int(1, "The gap may finish forming up to this many bars after the break", minval = 0, maxval = 50, group = G_UQ, tooltip = "A gap needs three candles. When the candle that breaks the High is the big one, the gap is only complete one bar later. 0 = the gap must already be there when the High breaks.")
+uqMaxGap  = input.int(4, "Open gaps remembered each side", minval = 1, maxval = 50, group = G_UQ)
+uqMaxLive = input.int(2, "Open Unicorns", minval = 1, maxval = 30, group = G_UQ)
+uqN       = input.int(10, "Unicorns to show, open and ended", minval = 1, maxval = 100, group = G_UQ)
+uqStop    = input.string(UQ_FC, "The boxes stop walking when", options = [UQ_FC, UQ_FT], group = G_UQ, tooltip = "Choose when the boxes stop extending.")
+
+G_UQA = "13a - Box 2: the fair value gap over the breaker (walks with price until the Unicorn ends)"
+uqBxOn = input.bool(true, "Show", group = G_UQA)
+uqBxU  = input.color(color.yellow, "Color - bullish", inline = "c", group = G_UQA)
+uqBxD  = input.color(color.yellow, "bearish", inline = "c", group = G_UQA)
+uqBxBO = input.int(100, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_UQA)
+uqBxW  = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_UQA)
+uqBxS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_UQA)
+uqBxF  = input.bool(true, "Background fill", inline = "f", group = G_UQA)
+uqBxFO = input.int(30, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_UQA)
+uqMdOn = input.bool(true, "Middle line (50%)", inline = "m", group = G_UQA)
+uqMdC  = input.color(color.yellow, "", inline = "m", group = G_UQA)
+uqMdO  = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, inline = "m2", group = G_UQA)
+uqMdW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "m2", group = G_UQA)
+uqMdS  = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = G_UQA)
+uqBxTU = input.string("2", "Text - bullish", inline = "x", group = G_UQA)
+uqBxTD = input.string("2", "bearish", inline = "x", group = G_UQA)
+uqBxTC = input.color(color.yellow, "Text color", inline = "t", group = G_UQA)
+uqBxTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQA)
+uqBxB  = input.bool(false, "Bold", inline = "g", group = G_UQA)
+uqBxI  = input.bool(false, "Italic", inline = "g", group = G_UQA)
+uqBxV  = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "a", group = G_UQA)
+uqBxH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_UQA)
+
+G_UQB = "13b - Box 1: the breaker block (walks with price until the Unicorn ends)"
+uqBbOn = input.bool(true, "Show", group = G_UQB)
+uqBbU  = input.color(color.gray, "Color - bullish", inline = "c", group = G_UQB)
+uqBbD  = input.color(color.gray, "bearish", inline = "c", group = G_UQB)
+uqBbBO = input.int(70, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_UQB)
+uqBbW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_UQB)
+uqBbS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_UQB)
+uqBbF  = input.bool(true, "Background fill", inline = "f", group = G_UQB)
+uqBbFO = input.int(18, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_UQB)
+uqBmOn = input.bool(false, "Middle line (50%)", inline = "m", group = G_UQB)
+uqBmC  = input.color(color.silver, "", inline = "m", group = G_UQB)
+uqBmO  = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, inline = "m2", group = G_UQB)
+uqBmW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "m2", group = G_UQB)
+uqBmS  = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = G_UQB)
+uqBbTU = input.string("1", "Text - bullish", inline = "x", group = G_UQB)
+uqBbTD = input.string("1", "bearish", inline = "x", group = G_UQB)
+uqBbTC = input.color(color.white, "Text color", inline = "t", group = G_UQB)
+uqBbTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQB)
+uqBbB  = input.bool(false, "Bold", inline = "g", group = G_UQB)
+uqBbI  = input.bool(false, "Italic", inline = "g", group = G_UQB)
+uqBbV  = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "a", group = G_UQB)
+uqBbH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_UQB)
+
+G_UQC = "13c - Unicorn return text (first later candle that trades back into the overlap of 1 and 2)"
+uqTxOn = input.bool(true, "Show", group = G_UQC)
+uqTxL  = input.string("UNICORN BUY", "Text - bullish", inline = "x", group = G_UQC)
+uqTxSh = input.string("UNICORN SELL", "bearish", inline = "x", group = G_UQC)
+uqTxU  = input.color(color.yellow, "Text color - bullish", inline = "c", group = G_UQC)
+uqTxD  = input.color(color.yellow, "bearish", inline = "c", group = G_UQC)
+uqTxS  = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQC)
+uqTxB  = input.bool(true, "Bold", inline = "t", group = G_UQC)
+uqTxI  = input.bool(false, "Italic", inline = "t", group = G_UQC)
+
+G_UQD = "13d - Structure text (written on the four swing points of each Unicorn)"
+uqStOn = input.bool(true, "Show", group = G_UQD)
+uqStU1 = input.string("Low", "Text - bullish: 1st", inline = "u1", group = G_UQD)
+uqStU2 = input.string("High", "2nd", inline = "u1", group = G_UQD)
+uqStU3 = input.string("Lower low", "Text - bullish: 3rd", inline = "u2", group = G_UQD)
+uqStU4 = input.string("Higher high", "4th", inline = "u2", group = G_UQD)
+uqStD1 = input.string("High", "Text - bearish: 1st", inline = "d1", group = G_UQD)
+uqStD2 = input.string("Low", "2nd", inline = "d1", group = G_UQD)
+uqStD3 = input.string("Higher high", "Text - bearish: 3rd", inline = "d2", group = G_UQD)
+uqStD4 = input.string("Lower low", "4th", inline = "d2", group = G_UQD)
+uqStC  = input.color(color.white, "Text color", inline = "t", group = G_UQD)
+uqStS  = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQD)
+uqStB  = input.bool(false, "Bold", inline = "g", group = G_UQD)
+uqStI  = input.bool(false, "Italic", inline = "g", group = G_UQD)
+
+uq_ls(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+uq_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+uq_ha(string h) => h == "Left" ? text.align_left : h == "Right" ? text.align_right : text.align_center
+uq_va(string v) => v == "Top" ? text.align_top : v == "Bottom" ? text.align_bottom : text.align_center
+
+type UqPend
+    bool  bull
+    float bt
+    float bb
+    int   bTime
+    int   born
+    int   legBar
+    int   t1
+    float p1
+    int   t2
+    float p2
+    int   t3
+    float p3
+    int   t4
+    float p4
+
+type UqSet
+    box   b1
+    line  m1
+    box   b2
+    line  m2
+    float zt
+    float zb
+    bool  bull
+    bool  used
+    bool  live
+    bool  walk
+    int   born
+
+uq_bx(bool isGap, float t, float b, bool bull, int tLeft) =>
+    box  bx = na
+    line md = na
+    if isGap ? uqBxOn : uqBbOn
+        color  c  = isGap ? (bull ? uqBxU : uqBxD) : (bull ? uqBbU : uqBbD)
+        int    bo = isGap ? uqBxBO : uqBbBO
+        int    w  = isGap ? uqBxW : uqBbW
+        string s  = isGap ? uqBxS : uqBbS
+        bool   f  = isGap ? uqBxF : uqBbF
+        int    fo = isGap ? uqBxFO : uqBbFO
+        string tx = isGap ? (bull ? uqBxTU : uqBxTD) : (bull ? uqBbTU : uqBbTD)
+        color  tc = isGap ? uqBxTC : uqBbTC
+        int    ts = isGap ? uqBxTS : uqBbTS
+        bool   bd = isGap ? uqBxB : uqBbB
+        bool   it = isGap ? uqBxI : uqBbI
+        string va = isGap ? uqBxV : uqBbV
+        string ha = isGap ? uqBxH : uqBbH
+        bx := box.new(tLeft, t, time, b, xloc = xloc.bar_time, border_color = color.new(c, 100 - bo), border_width = w, border_style = uq_ls(s), bgcolor = f ? color.new(c, 100 - fo) : color(na), text = tx, text_color = tc, text_size = ts, text_formatting = uq_fmt(bd, it), text_halign = uq_ha(ha), text_valign = uq_va(va))
+        if isGap ? uqMdOn : uqBmOn
+            color  mc = isGap ? uqMdC : uqBmC
+            int    mo = isGap ? uqMdO : uqBmO
+            int    mw = isGap ? uqMdW : uqBmW
+            string ms = isGap ? uqMdS : uqBmS
+            float  my = (t + b) / 2.0
+            md := line.new(tLeft, my, time, my, xloc = xloc.bar_time, color = color.new(mc, 100 - mo), width = mw, style = uq_ls(ms))
+    [bx, md]
+
+uq_walk(UqSet o) =>
+    box.set_right(o.b1, time)
+    line.set_x2(o.m1, time)
+    box.set_right(o.b2, time)
+    line.set_x2(o.m2, time)
+
+uq_end(UqSet o) =>
+    uq_walk(o)
+    o.live := false
+    o.walk := false
+
+var array<UqPend> uqPend = array.new<UqPend>()
+var array<UqSet>  uqUni  = array.new<UqSet>()
+var array<label>  uqStL  = array.new<label>()
+var array<label>  uqTags = array.new<label>()
+
+uq_lbl(int tm, float y, string txt, bool above) =>
+    if uqStOn and txt != ""
+        uqStL.push(label.new(tm, y, txt, xloc = xloc.bar_time, style = above ? label.style_label_down : label.style_label_up, color = color(na), textcolor = uqStC, size = uqStS, text_formatting = uq_fmt(uqStB, uqStI)))
+        while uqStL.size() > uqN * 4
+            label.delete(uqStL.shift())
+
+uq_form(UqPend p, float gt, float gb, int gTime) =>
+    [b1, m1] = uq_bx(false, p.bt, p.bb, p.bull, p.bTime)
+    [b2, m2] = uq_bx(true, gt, gb, p.bull, gTime)
+    uq_lbl(p.t1, p.p1, p.bull ? uqStU1 : uqStD1, not p.bull)
+    uq_lbl(p.t2, p.p2, p.bull ? uqStU2 : uqStD2, p.bull)
+    uq_lbl(p.t3, p.p3, p.bull ? uqStU3 : uqStD3, not p.bull)
+    uq_lbl(p.t4, p.p4, p.bull ? uqStU4 : uqStD4, p.bull)
+    uqUni.push(UqSet.new(b1, m1, b2, m2, math.min(gt, p.bt), math.max(gb, p.bb), p.bull, false, true, true, bar_index))
+    int liveN = 0
+    for q in uqUni
+        if q.live
+            liveN += 1
+    if liveN > uqMaxLive
+        bool cut = false
+        for q in uqUni
+            if not cut and q.live
+                uq_end(q)
+                cut := true
+    while uqUni.size() > uqN
+        UqSet old = uqUni.shift()
+        box.delete(old.b1)
+        line.delete(old.m1)
+        box.delete(old.b2)
+        line.delete(old.m2)
+
+max_bars_back(open, 700)
+max_bars_back(high, 700)
+max_bars_back(low, 700)
+max_bars_back(close, 700)
+max_bars_back(time, 700)
+
+float uqPh = ta.pivothigh(high, uqPiv, uqPiv)
+float uqPl = ta.pivotlow(low, uqPiv, uqPiv)
+var array<float> uqPhP = array.new<float>()
+var array<int>   uqPhB = array.new<int>()
+var array<float> uqPlP = array.new<float>()
+var array<int>   uqPlB = array.new<int>()
+var float uqShP = na
+var int   uqShB = na
+var bool  uqShX = true
+var float uqSlP = na
+var int   uqSlB = na
+var bool  uqSlX = true
+if not na(uqPh)
+    uqPhP.push(uqPh)
+    uqPhB.push(bar_index - uqPiv)
+    if uqPhP.size() > 50
+        uqPhP.shift()
+        uqPhB.shift()
+    uqShP := uqPh
+    uqShB := bar_index - uqPiv
+    uqShX := false
+if not na(uqPl)
+    uqPlP.push(uqPl)
+    uqPlB.push(bar_index - uqPiv)
+    if uqPlP.size() > 50
+        uqPlP.shift()
+        uqPlB.shift()
+    uqSlP := uqPl
+    uqSlB := bar_index - uqPiv
+    uqSlX := false
+bool uqMssUp = not uqShX and not na(uqShP) and close > uqShP
+bool uqMssDn = not uqSlX and not na(uqSlP) and close < uqSlP
+int  uqBrkHb = uqShB
+int  uqBrkLb = uqSlB
+if uqMssUp
+    uqShX := true
+if uqMssDn
+    uqSlX := true
+
+bool uqBullGap = low > high[2] and (low - high[2]) >= uqGapMin and bar_index > 2
+bool uqBearGap = high < low[2] and (low[2] - high) >= uqGapMin and bar_index > 2
+uq_viTop(bool bull) =>
+    float t = bull ? low : low[2]
+    if uqVI
+        if bull
+            if close[1] < open
+                t := open
+        else
+            if close[2] > open[1]
+                t := close[2]
+    t
+uq_viBot(bool bull) =>
+    float b = bull ? high[2] : high
+    if uqVI
+        if bull
+            if close[2] < open[1]
+                b := close[2]
+        else
+            if close[1] > open
+                b := open
+    b
+float uqBgT = uq_viTop(true)
+float uqBgB = uq_viBot(true)
+float uqSgT = uq_viTop(false)
+float uqSgB = uq_viBot(false)
+var array<float> uqBgTop = array.new<float>()
+var array<float> uqBgBot = array.new<float>()
+var array<int>   uqBgBar = array.new<int>()
+var array<int>   uqBgTime = array.new<int>()
+var array<float> uqSgTop = array.new<float>()
+var array<float> uqSgBot = array.new<float>()
+var array<int>   uqSgBar = array.new<int>()
+var array<int>   uqSgTime = array.new<int>()
+if uqOn and uqBullGap
+    uqBgTop.push(uqBgT)
+    uqBgBot.push(uqBgB)
+    uqBgBar.push(bar_index)
+    uqBgTime.push(time[2])
+    if uqBgTop.size() > uqMaxGap
+        uqBgTop.shift()
+        uqBgBot.shift()
+        uqBgBar.shift()
+        uqBgTime.shift()
+if uqOn and uqBearGap
+    uqSgTop.push(uqSgT)
+    uqSgBot.push(uqSgB)
+    uqSgBar.push(bar_index)
+    uqSgTime.push(time[2])
+    if uqSgTop.size() > uqMaxGap
+        uqSgTop.shift()
+        uqSgBot.shift()
+        uqSgBar.shift()
+        uqSgTime.shift()
+if uqBgBot.size() > 0
+    for i = uqBgBot.size() - 1 to 0
+        if low <= uqBgBot.get(i)
+            uqBgTop.remove(i)
+            uqBgBot.remove(i)
+            uqBgBar.remove(i)
+            uqBgTime.remove(i)
+if uqSgTop.size() > 0
+    for i = uqSgTop.size() - 1 to 0
+        if high >= uqSgTop.get(i)
+            uqSgTop.remove(i)
+            uqSgBot.remove(i)
+            uqSgBar.remove(i)
+            uqSgTime.remove(i)
+
+bool uqNewBull = false
+bool uqNewBear = false
+bool uqHitBull = false
+bool uqHitBear = false
+
+if uqOn and uqMssUp and not na(uqBrkHb)
+    float uqL1 = na
+    int   uqL1b = na
+    if uqPlP.size() > 0
+        for i = uqPlP.size() - 1 to 0
+            if na(uqL1) and uqPlB.get(i) < uqBrkHb
+                uqL1 := uqPlP.get(i)
+                uqL1b := uqPlB.get(i)
+    int   uqLegN = math.max(1, math.min(nz(bar_index - uqBrkHb, 1), 500))
+    float uqLegLo = low
+    int   uqLegOff = 0
+    for i = 0 to uqLegN
+        if low[i] < uqLegLo
+            uqLegLo := low[i]
+            uqLegOff := i
+    if not na(uqL1) and uqLegLo < uqL1 and bar_index - uqL1b <= 600
+        int   uqKf = bar_index - math.min(uqBrkHb + uqPiv, bar_index)
+        int   uqKt = bar_index - uqL1b
+        int   uqBo = -1
+        float uqBh = na
+        if uqKt >= uqKf
+            for k = uqKf to uqKt
+                if close[k] > open[k] and (na(uqBh) or high[k] > uqBh)
+                    uqBh := high[k]
+                    uqBo := k
+        if uqBo >= 0
+            UqPend p = UqPend.new(true, high[uqBo], low[uqBo], time[uqBo], bar_index, bar_index - uqLegOff, time[bar_index - uqL1b], uqL1, time[bar_index - uqBrkHb], uqShP, time[uqLegOff], uqLegLo, time, high)
+            bool uqDone = false
+            if uqBgTop.size() > 0
+                for i = uqBgTop.size() - 1 to 0
+                    float gt = uqBgTop.get(i)
+                    float gb = uqBgBot.get(i)
+                    if not uqDone and uqBgBar.get(i) - 2 >= p.legBar and gb <= p.bt and gt >= p.bb
+                        uq_form(p, gt, gb, uqBgTime.get(i))
+                        uqNewBull := true
+                        uqDone := true
+            if not uqDone
+                uqPend.push(p)
+
+if uqOn and uqMssDn and not na(uqBrkLb)
+    float uqH1 = na
+    int   uqH1b = na
+    if uqPhP.size() > 0
+        for i = uqPhP.size() - 1 to 0
+            if na(uqH1) and uqPhB.get(i) < uqBrkLb
+                uqH1 := uqPhP.get(i)
+                uqH1b := uqPhB.get(i)
+    int   uqLegN = math.max(1, math.min(nz(bar_index - uqBrkLb, 1), 500))
+    float uqLegHi = high
+    int   uqLegOff = 0
+    for i = 0 to uqLegN
+        if high[i] > uqLegHi
+            uqLegHi := high[i]
+            uqLegOff := i
+    if not na(uqH1) and uqLegHi > uqH1 and bar_index - uqH1b <= 600
+        int   uqKf = bar_index - math.min(uqBrkLb + uqPiv, bar_index)
+        int   uqKt = bar_index - uqH1b
+        int   uqBo = -1
+        float uqBl = na
+        if uqKt >= uqKf
+            for k = uqKf to uqKt
+                if close[k] < open[k] and (na(uqBl) or low[k] < uqBl)
+                    uqBl := low[k]
+                    uqBo := k
+        if uqBo >= 0
+            UqPend p = UqPend.new(false, high[uqBo], low[uqBo], time[uqBo], bar_index, bar_index - uqLegOff, time[bar_index - uqH1b], uqH1, time[bar_index - uqBrkLb], uqSlP, time[uqLegOff], uqLegHi, time, low)
+            bool uqDone = false
+            if uqSgTop.size() > 0
+                for i = uqSgTop.size() - 1 to 0
+                    float gt = uqSgTop.get(i)
+                    float gb = uqSgBot.get(i)
+                    if not uqDone and uqSgBar.get(i) - 2 >= p.legBar and gb <= p.bt and gt >= p.bb
+                        uq_form(p, gt, gb, uqSgTime.get(i))
+                        uqNewBear := true
+                        uqDone := true
+            if not uqDone
+                uqPend.push(p)
+
+if uqPend.size() > 0
+    for i = uqPend.size() - 1 to 0
+        UqPend p = uqPend.get(i)
+        bool uqGone = bar_index - p.born > uqLate or (p.bull ? close < p.bb : close > p.bt)
+        if not uqGone and bar_index > p.born
+            if p.bull and uqBullGap and uqBgB <= p.bt and uqBgT >= p.bb
+                uq_form(p, uqBgT, uqBgB, time[2])
+                uqNewBull := true
+                uqGone := true
+            if not p.bull and uqBearGap and uqSgB <= p.bt and uqSgT >= p.bb
+                uq_form(p, uqSgT, uqSgB, time[2])
+                uqNewBear := true
+                uqGone := true
+        if uqGone
+            uqPend.remove(i)
+
+if uqUni.size() > 0
+    for i = 0 to uqUni.size() - 1
+        UqSet u = uqUni.get(i)
+        if u.live
+            if u.bull ? close < u.zb : close > u.zt
+                uq_end(u)
+            else
+                if not u.used and bar_index > u.born and (u.bull ? low <= u.zt : high >= u.zb)
+                    u.used := true
+                    if u.bull
+                        uqHitBull := true
+                    else
+                        uqHitBear := true
+                    if uqTxOn
+                        uqTags.push(label.new(time, u.bull ? u.zb : u.zt, u.bull ? uqTxL : uqTxSh, xloc = xloc.bar_time, style = u.bull ? label.style_label_up : label.style_label_down, color = color(na), textcolor = u.bull ? uqTxU : uqTxD, size = uqTxS, text_formatting = uq_fmt(uqTxB, uqTxI)))
+                        while uqTags.size() > uqN
+                            label.delete(uqTags.shift())
+                    if uqStop == UQ_FT
+                        uq_walk(u)
+                        u.walk := false
+                if u.walk
+                    uq_walk(u)
+
+alertcondition(uqNewBull, title = "Unicorn formed (bullish)", message = "Bullish Unicorn: low, high, lower low, higher high - breaker overlapped by a fair value gap from the leg up on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(uqNewBear, title = "Unicorn formed (bearish)", message = "Bearish Unicorn: high, low, higher high, lower low - breaker overlapped by a fair value gap from the leg down on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(uqHitBull, title = "Unicorn return (bullish)", message = "Price traded back into a bullish Unicorn zone on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(uqHitBear, title = "Unicorn return (bearish)", message = "Price traded back into a bearish Unicorn zone on {{ticker}} ({{interval}}). Confluence only.")
+if uqNewBull or uqNewBear
+    alert("UNICORN FORMED | " + (uqNewBull ? "BULLISH" : "BEARISH") + " | " + syminfo.ticker + " " + timeframe.period + " | breaker overlapped by a fair value gap | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", "America/New_York") + " ET | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+if uqHitBull or uqHitBear
+    alert("UNICORN RETURN | " + (uqHitBull ? "BULLISH" : "BEARISH") + " | " + syminfo.ticker + " " + timeframe.period + " | price traded back into the Unicorn zone at " + str.tostring(close, format.mintick) + " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", "America/New_York") + " ET | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+alertcondition(vOn and ev == 5, "Valid pullback failed to hold (v10)", "The pullback closed back through the previous high / low: protective level no longer confirmed")

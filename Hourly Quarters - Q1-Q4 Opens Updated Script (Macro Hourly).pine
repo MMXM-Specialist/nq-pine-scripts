@@ -1,0 +1,589 @@
+//@version=6
+// ============================================================
+//  HOURLY QUARTERS (Q1-Q4) + MACRO HOURLY
+//  Every hour = 4 x 15-minute candles: :00 Q1, :15 Q2, :30 Q3, :45 Q4.
+//  Draws the open of each hour and of the chosen quarters, the first fair
+//  value gap of each hour, and the hourly macro window (:50 to :10).
+//  Use the "Show" setting to switch between quarters, macros or both.
+//  Works on any timeframe 15 minutes or lower.
+//  Study and annotation tool. Not a trade signal and not financial advice.
+// ============================================================
+indicator("Hourly Quarters — Q1-Q4 Opens Updated Script (Macro Hourly)", "Q1-Q4 + Macro", overlay = true,
+     max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
+
+// ═══════════ VIEW ═══════════
+gV = "View"
+VW_Q = "Hourly quarters"
+VW_M = "Macro hourly"
+VW_B = "Both"
+viewIn = input.string(VW_Q, "Show", options = [VW_Q, VW_M, VW_B], group = gV, tooltip = "Hourly quarters = this script as it was. Macro hourly = only the macro section (settings at the bottom). Both = everything.")
+bool qtrOn = viewIn != VW_M
+
+// ═══════════ HOUR OPEN — line ═══════════
+gH = "Hour open — line"
+sHr      = input.bool(true, "Show hour open  :00", group = gH)
+cHr      = input.color(color.yellow, "Color", group = gH)
+oHr      = input.int(100, "Opacity %", minval = 0, maxval = 100, group = gH)
+wHr      = input.int(1, "Thickness", minval = 1, maxval = 4, group = gH)
+stHr     = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = gH)
+prcLblHr = input.bool(false, "Show price label", group = gH)
+
+// ═══════════ HOUR OPEN — text ═══════════
+gHT = "Hour open — text"
+txtHr     = input.string("Hour Open", "Text", group = gHT)
+tcHrMatch = input.bool(true, "Match line color", group = gHT)
+tcHr      = input.color(color.gray, "Text color (if not matching)", group = gHT)
+toHr      = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gHT)
+tsHr      = input.int(14, "Text size", minval = 6, maxval = 36, group = gHT)
+bHr       = input.bool(false, "Bold text", group = gHT)
+iHr       = input.bool(false, "Italic text", group = gHT)
+tvHr      = input.string("Middle", "Vertical align", options = ["Top", "Middle", "Bottom"], group = gHT)
+thHr      = input.string("Right", "Horizontal align", options = ["Left", "Center", "Right"], group = gHT)
+
+// ═══════════ QUARTER OPENS — which & color ═══════════
+gQ = "Quarter opens"
+sQ1 = input.bool(false, "Q1  :00", inline = "q1", group = gQ)
+cQ1 = input.color(color.gray,   "", inline = "q1", group = gQ)
+sQ2 = input.bool(true,  "Q2  :15", inline = "q2", group = gQ)
+cQ2 = input.color(color.orange, "", inline = "q2", group = gQ)
+sQ3 = input.bool(false, "Q3  :30", inline = "q3", group = gQ)
+cQ3 = input.color(color.teal,   "", inline = "q3", group = gQ)
+sQ4 = input.bool(false, "Q4  :45", inline = "q4", group = gQ)
+cQ4 = input.color(color.purple, "", inline = "q4", group = gQ)
+
+// ═══════════ QUARTER OPENS — line ═══════════
+gQL = "Quarter opens — line"
+oQ      = input.int(100, "Opacity %", minval = 0, maxval = 100, group = gQL)
+wQ      = input.int(1, "Thickness", minval = 1, maxval = 4, group = gQL)
+stQ     = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = gQL)
+prcLblQ = input.bool(false, "Show price label", group = gQL)
+extIn   = input.string("End of hour", "Walk until", options = ["End of its quarter", "End of hour", "Fixed bars"], group = gQL, tooltip = "Where the line STOPS. It walks there one candle at a time from the open it marks; it is never drawn ahead of price.")
+extBars = input.int(16, "Fixed bars (if chosen)", minval = 1, group = gQL)
+keepHrs = input.int(24, "Hours kept on chart", minval = 1, maxval = 120, group = gQL)
+
+// ═══════════ QUARTER OPENS — text ═══════════
+gQT = "Quarter opens — text"
+txtQ1    = input.string("Q1 open", "Q1 text", group = gQT)
+txtQ2    = input.string("Q2 open", "Q2 text", group = gQT)
+txtQ3    = input.string("Q3 open", "Q3 text", group = gQT)
+txtQ4    = input.string("Q4 open", "Q4 text", group = gQT)
+tcQMatch = input.bool(true, "Match line color", group = gQT)
+tcQ      = input.color(color.gray, "Text color (if not matching)", group = gQT)
+toQ      = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gQT)
+tsQ      = input.int(14, "Text size", minval = 6, maxval = 36, group = gQT)
+bQ       = input.bool(false, "Bold text", group = gQT)
+iQ       = input.bool(false, "Italic text", group = gQT)
+tvQ      = input.string("Middle", "Vertical align", options = ["Top", "Middle", "Bottom"], group = gQT)
+thQ      = input.string("Right", "Horizontal align", options = ["Left", "Center", "Right"], group = gQT)
+
+// ═══════════ QUARTER TAGS (Q1-Q4 under candles) ═══════════
+gT = "Quarter tags"
+sLbl     = input.bool(true, "Tag each 15m as Q1-Q4", group = gT)
+lblSide  = input.string("Below", "Tag side", options = ["Above", "Below"], group = gT)
+tcTMatch = input.bool(true, "Match quarter color", group = gT)
+tcT      = input.color(color.gray, "Tag color (if not matching)", group = gT)
+toT      = input.int(100, "Tag opacity %", minval = 0, maxval = 100, group = gT)
+tsT      = input.int(14, "Tag size", minval = 6, maxval = 36, group = gT)
+bT       = input.bool(false, "Bold text", group = gT)
+iT       = input.bool(false, "Italic text", group = gT)
+thT      = input.string("Right", "Horizontal align", options = ["Left", "Center", "Right"], group = gT)
+
+// ═══════════ VERTICAL DIVIDERS ═══════════
+gD = "Vertical dividers"
+sQDiv  = input.bool(false, "Divider at each quarter", group = gD)
+sHDiv  = input.bool(true,  "Divider at each hour", group = gD)
+cDiv   = input.color(color.gray, "Color", group = gD)
+oDiv   = input.int(45, "Opacity %", minval = 0, maxval = 100, group = gD)
+wDiv   = input.int(1, "Thickness", minval = 1, maxval = 4, group = gD)
+stHDiv = input.string("Solid",  "Hour divider style",    options = ["Solid", "Dashed", "Dotted"], group = gD)
+stQDiv = input.string("Dotted", "Quarter divider style", options = ["Solid", "Dashed", "Dotted"], group = gD)
+
+// ═══════════ TEXT OFFSET (for Top / Bottom align) ═══════════
+gO = "Text placement"
+lblOffTicks = input.int(8, "Top/Bottom offset (ticks)", minval = 0, group = gO)
+lblOffBars  = input.int(1, "Horizontal nudge (bars)", minval = 0, group = gO)
+
+// ═══════════ FIRST PRESENTED FVG — detection ═══════════
+gF = "First presented FVG — detection"
+sFvg  = input.bool(true, "One first-presented FVG per hour", group = gF, tooltip = "The first fair value gap that forms inside the hour: first in time, any size, bullish or bearish. Once the hour has its gap it stops looking.")
+fvgTF = input.string("1", "Detection timeframe (minutes)", options = ["1", "2", "3", "5", "15"], group = gF, tooltip = "1-minute is the first-presented standard and is read whatever the chart timeframe. Coarser chart than this (15m): every intrabar candle is read, exact, no lag. Same as this: the chart's own candles. FINER chart than this, e.g. 1-minute gaps on a 5-second chart: closed 1-minute candles are read from above, so the gap is confirmed up to one minute after its third candle closes. Prices are exact either way; only the moment the box appears differs, and the alternative repaints.")
+fvgVI = input.bool(true, "Anchor to bodies when a volume imbalance exists", group = gF, tooltip = "When candle bodies leave a volume imbalance, the gap edge uses the body and not the wick. Each edge is tested separately; an edge with no volume imbalance stays on the wick. OFF uses the wicks only.")
+
+// ═══════════ FIRST PRESENTED FVG — box ═══════════
+gFB = "First presented FVG — box"
+cFvgB  = input.color(color.aqua, "Bullish color", group = gFB)
+cFvgS  = input.color(color.fuchsia, "Bearish color", group = gFB)
+fBdOn  = input.bool(true, "Border", inline = "fb", group = gFB)
+fBdOpa = input.int(0, "", minval = 0, maxval = 100, inline = "fb", group = gFB)
+fBdThk = input.int(1, "Border thickness", minval = 1, maxval = 4, group = gFB)
+fBdSty = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = gFB)
+fBgOn  = input.bool(true, "Background fill", inline = "fg", group = gFB)
+fBgOpa = input.int(88, "", minval = 0, maxval = 100, inline = "fg", group = gFB)
+fCeOn  = input.bool(true, "Middle line (consequent encroachment)", inline = "fc", group = gFB)
+fCeOpa = input.int(35, "", minval = 0, maxval = 100, inline = "fc", group = gFB)
+fCeThk = input.int(1, "Middle line thickness", minval = 1, maxval = 4, group = gFB)
+fCeSty = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = gFB)
+
+// ═══════════ FIRST PRESENTED FVG — text ═══════════
+gFT = "First presented FVG — text"
+txtFvg    = input.string("First Presented", "Text", group = gFT)
+tcFMatch  = input.bool(true, "Match box color", group = gFT)
+tcF       = input.color(color.gray, "Text color (if not matching)", group = gFT)
+toF       = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gFT)
+tsF       = input.int(14, "Text size", minval = 6, maxval = 36, group = gFT)
+bF        = input.bool(false, "Bold text", group = gFT)
+iF        = input.bool(false, "Italic text", group = gFT)
+tvF       = input.string("Inside", "Vertical align", options = ["Top", "Inside", "Bottom"], group = gFT)
+thF       = input.string("Right", "Horizontal align", options = ["Left", "Center", "Right"], group = gFT)
+
+styleOf(s) =>
+    s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+
+halignOf(s) =>
+    s == "Left" ? text.align_left : s == "Center" ? text.align_center : text.align_right
+
+fmtOf(bool b, bool i) =>
+    b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+
+op(c, pct) =>
+    color.new(c, 100 - pct)
+
+tfMin = timeframe.in_seconds(timeframe.period) / 60.0
+okTF  = not timeframe.isdwm and tfMin <= 15
+
+var table warn = table.new(position.top_right, 1, 1)
+if barstate.islast and not okTF
+    table.cell(warn, 0, 0, "Switch to 15m or lower", text_color = color.white, bgcolor = color.new(color.red, 15), text_size = size.small)
+
+qIdx  = math.floor(minute(time) / 15)                 // 0 = Q1, 1 = Q2, 2 = Q3, 3 = Q4
+qChg  = ta.change(qIdx)                               // hoisted so it runs on every bar
+hrChg = ta.change(hour(time))
+newQ  = okTF and qtrOn and (qChg != 0 or barstate.isfirst)
+newHr = okTF and qtrOn and (hrChg != 0 or barstate.isfirst)
+
+var int hrSeq = 0
+var int qSeq  = 0
+if newHr
+    hrSeq += 1
+if newQ
+    qSeq += 1
+
+offPx    = lblOffTicks * syminfo.mintick
+maxItems = keepHrs * 4
+
+type wlk
+    line   ln
+    box    bx
+    line   ce
+    label  lb
+    label  pl
+    int    x0
+    int    seq
+    string mode
+    int    maxBars
+    string hal
+    float  lbY
+    bool   frz
+    bool   tx
+
+var array<wlk> live = array.new<wlk>()
+
+w_alive(wlk w) =>
+    w.mode == "bars" ? (bar_index - w.x0) <= w.maxBars : w.mode == "hr" ? hrSeq == w.seq : qSeq == w.seq
+
+w_step(wlk w) =>
+    if not w.frz and not w_alive(w)
+        w.frz := true
+    if not w.frz
+        int x2 = w.tx ? time : bar_index
+        if not na(w.ln)
+            w.ln.set_x2(x2)
+        if not na(w.bx)
+            w.bx.set_right(x2)
+        if not na(w.ce)
+            w.ce.set_x2(x2)
+        int _nudge = w.tx ? lblOffBars * timeframe.in_seconds(timeframe.period) * 1000 : lblOffBars
+        if not na(w.lb)
+            w.lb.set_x(w.hal == "Left" ? w.x0 + _nudge : w.hal == "Center" ? int(math.avg(w.x0, x2)) : math.max(w.x0, x2 - _nudge))
+        if not na(w.pl)
+            w.pl.set_x(x2 + _nudge)
+    0
+
+w_add(wlk w) =>
+    array.push(live, w)
+    if array.size(live) > maxItems * 3
+        wlk g = array.shift(live)
+        line.delete(g.ln)
+        line.delete(g.ce)
+        box.delete(g.bx)
+        label.delete(g.lb)
+        label.delete(g.pl)
+
+if newHr and sHr
+    hl = line.new(bar_index, open, bar_index, open, xloc = xloc.bar_index, color = op(cHr, oHr), style = styleOf(stHr), width = wHr)
+    label hb = na
+    if txtHr != ""
+        float yT = tvHr == "Top" ? open + offPx : tvHr == "Bottom" ? open - offPx : open
+        hb := label.new(bar_index, yT, txtHr, xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(tcHrMatch ? cHr : tcHr, toHr), textalign = halignOf(thHr), size = tsHr, text_formatting = fmtOf(bHr, iHr))
+    label hp = na
+    if prcLblHr
+        hp := label.new(bar_index + lblOffBars, open, str.tostring(open, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cHr, oHr), textalign = text.align_left, size = tsHr, text_formatting = fmtOf(bHr, iHr))
+    w_add(wlk.new(hl, na, na, hb, hp, bar_index, hrSeq, "hr", 0, thHr, open, false, false))
+
+if newQ
+    shw = qIdx == 0 ? sQ1 : qIdx == 1 ? sQ2 : qIdx == 2 ? sQ3 : sQ4
+    col = qIdx == 0 ? cQ1 : qIdx == 1 ? cQ2 : qIdx == 2 ? cQ3 : cQ4
+    qtx = qIdx == 0 ? txtQ1 : qIdx == 1 ? txtQ2 : qIdx == 2 ? txtQ3 : txtQ4
+
+    if shw
+        string md = extIn == "End of its quarter" ? "q" : extIn == "End of hour" ? "hr" : "bars"
+        int    sq = md == "q" ? qSeq : hrSeq
+        ln = line.new(bar_index, open, bar_index, open, xloc = xloc.bar_index, color = op(col, oQ), style = styleOf(stQ), width = wQ)
+        label qb = na
+        if qtx != ""
+            float yT = tvQ == "Top" ? open + offPx : tvQ == "Bottom" ? open - offPx : open
+            qb := label.new(bar_index, yT, qtx, xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(tcQMatch ? col : tcQ, toQ), textalign = halignOf(thQ), size = tsQ, text_formatting = fmtOf(bQ, iQ))
+        label qp = na
+        if prcLblQ
+            qp := label.new(bar_index + lblOffBars, open, str.tostring(open, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(col, oQ), textalign = text.align_left, size = tsQ, text_formatting = fmtOf(bQ, iQ))
+        w_add(wlk.new(ln, na, na, qb, qp, bar_index, sq, md, extBars, thQ, open, false, false))
+
+    if sLbl
+        label.new(bar_index, lblSide == "Above" ? high + offPx : low - offPx, "Q" + str.tostring(qIdx + 1), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(tcTMatch ? col : tcT, toT), textalign = halignOf(thT), size = tsT, text_formatting = fmtOf(bT, iT))
+
+var array<line> dLines = array.new<line>()
+drawDiv = okTF and ((sHDiv and newHr) or (sQDiv and newQ and not newHr))
+if drawDiv
+    dv = line.new(bar_index, close, bar_index, close + syminfo.mintick, xloc = xloc.bar_index, extend = extend.both, color = op(cDiv, oDiv), style = newHr ? styleOf(stHDiv) : styleOf(stQDiv), width = wDiv)
+    array.push(dLines, dv)
+    if array.size(dLines) > maxItems
+        line.delete(array.shift(dLines))
+
+f_anchor(bool _bull, float _c1h, float _c1l, float _c1o, float _c1c, float _c2o, float _c2c, float _o3, float _c3, float _h3, float _l3, bool _vi) =>
+    float _top = _bull ? _l3  : _c1l
+    float _bot = _bull ? _c1h : _h3
+    if _vi and not na(_c1o) and not na(_c1c) and not na(_c2o) and not na(_c2c) and not na(_o3) and not na(_c3)
+        float _b1hi = math.max(_c1o, _c1c)
+        float _b1lo = math.min(_c1o, _c1c)
+        float _b2hi = math.max(_c2o, _c2c)
+        float _b2lo = math.min(_c2o, _c2c)
+        float _b3hi = math.max(_o3, _c3)
+        float _b3lo = math.min(_o3, _c3)
+        if _bull
+            if _b1hi < _b2lo
+                _bot := _b1hi
+            if _b2hi < _b3lo
+                _top := _b3lo
+        else
+            if _b1lo > _b2hi
+                _top := _b1lo
+            if _b2lo > _b3hi
+                _bot := _b3hi
+    [_top, _bot]
+
+int fvgSec  = timeframe.in_seconds(fvgTF)
+int chartSec = timeframe.in_seconds(timeframe.period)
+useLower  = okTF and fvgSec <  chartSec
+useHigher = okTF and fvgSec >  chartSec
+
+aT = request.security_lower_tf(syminfo.tickerid, fvgTF, time,  ignore_invalid_timeframe = true)
+aO = request.security_lower_tf(syminfo.tickerid, fvgTF, open,  ignore_invalid_timeframe = true)
+aH = request.security_lower_tf(syminfo.tickerid, fvgTF, high,  ignore_invalid_timeframe = true)
+aL = request.security_lower_tf(syminfo.tickerid, fvgTF, low,   ignore_invalid_timeframe = true)
+aC = request.security_lower_tf(syminfo.tickerid, fvgTF, close, ignore_invalid_timeframe = true)
+
+[uT, uO, uH, uL, uC] = request.security(syminfo.tickerid, fvgTF, [time[1], open[1], high[1], low[1], close[1]], lookahead = barmerge.lookahead_off)
+uTchg = ta.change(uT)
+newUp = useHigher and not na(uT) and uTchg != 0
+
+type kbuf
+    float o1
+    float h1
+    float l1
+    float c1
+    int   bx1
+    int   t1
+    float o2
+    float h2
+    float l2
+    float c2
+    int   bx2
+    int   t2
+    int   seq2
+    int   done
+    bool  fired
+
+var kbuf K = kbuf.new(na, na, na, na, na, na, na, na, na, na, na, na, na, na, false)
+K.fired := false
+
+f_feed(kbuf k, float _o3, float _h3, float _l3, float _c3, int _t3, bool _byTime) =>
+    if not na(k.h1) and not na(k.h2) and not na(_h3)
+        bool _bull = _l3 > k.h1
+        bool _bear = _h3 < k.l1
+        if (_bull or _bear) and sFvg and not na(k.seq2) and (na(k.done) or k.seq2 != k.done)
+            [_tp, _bt] = f_anchor(_bull, k.h1, k.l1, k.o1, k.c1, k.o2, k.c2, _o3, _c3, _h3, _l3, fvgVI)
+            color _bc = _bull ? cFvgB : cFvgS
+            string _xl = _byTime ? xloc.bar_time : xloc.bar_index
+            int    _xL = _byTime ? (na(k.t1) ? time : k.t1) : (na(k.bx1) ? bar_index : k.bx1)
+            int    _xR = _byTime ? time : bar_index
+            box _b = box.new(_xL, _tp, _xR, _bt, xloc = _xl,
+                 border_color = fBdOn ? op(_bc, 100 - fBdOpa) : color(na),
+                 border_width = fBdOn ? fBdThk : 0,
+                 border_style = styleOf(fBdSty),
+                 bgcolor      = fBgOn ? color.new(_bc, fBgOpa) : color(na))
+            line _ce = na
+            if fCeOn
+                float _m = math.avg(_tp, _bt)
+                _ce := line.new(_xL, _m, _xR, _m, xloc = _xl, color = op(_bc, 100 - fCeOpa), style = styleOf(fCeSty), width = fCeThk)
+            label _lb = na
+            if txtFvg != ""
+                float _y = tvF == "Top" ? _tp : tvF == "Bottom" ? _bt : math.avg(_tp, _bt)
+                _lb := label.new(_xR, _y, txtFvg, xloc = _xl, style = label.style_none, color = color(na), textcolor = op(tcFMatch ? _bc : tcF, toF), textalign = halignOf(thF), size = tsF, text_formatting = fmtOf(bF, iF))
+            w_add(wlk.new(na, _b, _ce, _lb, na, _xL, hrSeq, "hr", 0, thF, 0.0, false, _byTime))
+            k.done  := k.seq2
+            k.fired := true
+    k.o1  := k.o2
+    k.h1  := k.h2
+    k.l1  := k.l2
+    k.c1  := k.c2
+    k.bx1 := k.bx2
+    k.t1  := k.t2
+    k.o2  := _o3
+    k.h2  := _h3
+    k.l2  := _l3
+    k.c2  := _c3
+    k.bx2 := bar_index
+    k.t2  := _t3
+    k.seq2 := na(_t3) ? na : int(math.floor(_t3 / 3600000))
+    0
+
+if okTF and sFvg and qtrOn
+    if useLower and array.size(aO) > 0
+        for i = 0 to array.size(aO) - 1
+            f_feed(K, array.get(aO, i), array.get(aH, i), array.get(aL, i), array.get(aC, i), array.get(aT, i), false)
+    else if useHigher
+        if newUp
+            f_feed(K, uO, uH, uL, uC, uT, true)
+    else if not useLower
+        f_feed(K, open, high, low, close, time, false)
+
+fvgNew = K.fired
+
+if array.size(live) > 0
+    for i = 0 to array.size(live) - 1
+        w_step(array.get(live, i))
+
+alertcondition(newHr, "Hour open (:00)", "Hour open — new hourly candle")
+alertcondition(newQ and qIdx == 0, "Q1 open (:00)", "Q1 open — new hour, quarter 1")
+alertcondition(newQ and qIdx == 1, "Q2 open (:15)", "Q2 open — hourly quarter 2")
+alertcondition(newQ and qIdx == 2, "Q3 open (:30)", "Q3 open — hourly quarter 3")
+alertcondition(newQ and qIdx == 3, "Q4 open (:45)", "Q4 open — hourly quarter 4")
+alertcondition(fvgNew, "First presented FVG of the hour", "First presented FVG of this hour has formed. Confluence only.")
+
+gM = "Macro hourly"
+mN     = input.int(3, "Max macros to show", minval = 1, maxval = 50, group = gM)
+mTz    = input.string("America/New_York", "Timezone for the macro text", group = gM)
+mLook  = input.int(40, "Last inefficiency before: look back this many minutes", minval = 1, maxval = 600, group = gM, tooltip = "40 = back to the end of the previous macro.")
+mWalk  = input.int(60, "Boxes keep walking this many minutes after their macro ends", minval = 0, maxval = 1440, group = gM)
+
+gMV = "Macro hourly — vertical lines"
+mvOn   = input.bool(true, "Show the lines at :50 and :10", group = gMV)
+mvC    = input.color(color.gray, "Color", group = gMV)
+mvO    = input.int(100, "Opacity %", minval = 0, maxval = 100, group = gMV)
+mvW    = input.int(1, "Thickness", minval = 1, maxval = 4, group = gMV)
+mvS    = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = gMV)
+
+gMT = "Macro hourly — macro text"
+mtOn   = input.bool(true, "Write the macro's time, e.g. 07:50 to 08:10 macro", group = gMT)
+mtTx   = input.string("macro", "Text after the time", group = gMT)
+mtC    = input.color(color.gray, "Text color", group = gMT)
+mtO    = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gMT)
+mtS    = input.int(14, "Text size", minval = 6, maxval = 36, group = gMT)
+mtB    = input.bool(false, "Bold text", group = gMT)
+mtI    = input.bool(true, "Italic text", group = gMT)
+
+gMB = "Macro hourly — inefficiency boxes"
+mbBefOn = input.bool(true, "Last inefficiency before a macro", inline = "b1", group = gMB)
+mbBefC  = input.color(color.red, "", inline = "b1", group = gMB)
+mbBefT  = input.string("Last inefficiency before a Macro", "Text", group = gMB)
+mbInOn  = input.bool(true, "1st inefficiency within a macro", inline = "b2", group = gMB)
+mbInC   = input.color(color.green, "", inline = "b2", group = gMB)
+mbInT   = input.string("1st inefficiency within a macro", "Text", group = gMB)
+mbAftOn = input.bool(true, "1st inefficiency after a macro", inline = "b3", group = gMB)
+mbAftC  = input.color(color.aqua, "", inline = "b3", group = gMB)
+mbAftT  = input.string("1st inefficiency after a Macro", "Text", group = gMB)
+mbBgOn  = input.bool(true, "Background fill", inline = "bg", group = gMB)
+mbBgO   = input.int(15, "Fill opacity %", minval = 0, maxval = 100, inline = "bg", group = gMB)
+mbBdOn  = input.bool(true, "Border", inline = "bd", group = gMB)
+mbBdO   = input.int(60, "Border opacity %", minval = 0, maxval = 100, inline = "bd", group = gMB)
+mbBdW   = input.int(1, "Border thickness", minval = 1, maxval = 4, group = gMB)
+mbBdS   = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = gMB)
+mbCeOn  = input.bool(true, "Middle line (consequent encroachment)", inline = "ce", group = gMB)
+mbCeC   = input.color(color.gray, "", inline = "ce", group = gMB)
+mbCeO   = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, group = gMB)
+mbCeW   = input.int(1, "Middle line thickness", minval = 1, maxval = 4, group = gMB)
+mbCeS   = input.string("Dashed", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = gMB)
+
+gMX = "Macro hourly — inefficiency text"
+mxMatch = input.bool(true, "Match box color", group = gMX)
+mxC     = input.color(color.gray, "Text color (if not matching)", group = gMX)
+mxO     = input.int(100, "Text opacity %", minval = 0, maxval = 100, group = gMX)
+mxS     = input.int(14, "Text size", minval = 6, maxval = 36, group = gMX)
+mxB     = input.bool(false, "Bold text", group = gMX)
+mxI     = input.bool(true, "Italic text", group = gMX)
+
+bool macOn = okTF and viewIn != VW_Q
+
+type mobj
+    box   bx
+    line  ce
+    label lb
+    int   id
+    int   endT
+    bool  frz
+
+type mbuf
+    float o1
+    float h1
+    float l1
+    float c1
+    int   t1
+    float o2
+    float h2
+    float l2
+    float c2
+    int   t2
+    int   befDone
+    int   inDone
+    int   aftDone
+    float cTop
+    float cBot
+    int   cT1
+    int   cT2
+
+var array<mobj> mObjs = array.new<mobj>()
+var mbuf MB = mbuf.new(na, na, na, na, na, na, na, na, na, na, na, na, na, na, na, na, na)
+
+m_hour(int t) => int(math.floor(t / 3600000))
+m_min(int t)  => int(math.floor(t / 60000)) % 60
+m_id(int t) =>
+    int h = m_hour(t)
+    int m = m_min(t)
+    int r = m >= 50 ? h : m < 10 ? h - 1 : na
+    r
+m_start(int id) => id * 3600000 + 50 * 60000
+m_end(int id)   => (id + 1) * 3600000 + 10 * 60000
+
+m_box(int id, float top, float bot, int tL, color c, string txt) =>
+    box b = box.new(tL, top, time, bot, xloc = xloc.bar_time, border_color = mbBdOn ? op(c, mbBdO) : color(na), border_width = mbBdOn ? mbBdW : 0, border_style = styleOf(mbBdS), bgcolor = mbBgOn ? op(c, mbBgO) : color(na))
+    line ce = na
+    if mbCeOn
+        float mid = math.avg(top, bot)
+        ce := line.new(tL, mid, time, mid, xloc = xloc.bar_time, color = op(mbCeC, mbCeO), style = styleOf(mbCeS), width = mbCeW)
+    label lb = na
+    if txt != ""
+        lb := label.new(time, math.avg(top, bot), txt, xloc = xloc.bar_time, style = label.style_label_right, color = color(na), textcolor = op(mxMatch ? c : mxC, mxO), size = mxS, text_formatting = fmtOf(mxB, mxI))
+    array.push(mObjs, mobj.new(b, ce, lb, id, m_end(id) + mWalk * 60000, false))
+
+m_feed(mbuf k, float o3, float h3, float l3, float c3, int t3) =>
+    if not na(k.h1) and not na(k.h2) and not na(h3) and not na(k.t2)
+        int idMid = m_id(k.t2)
+        if not na(idMid) and (na(k.befDone) or k.befDone != idMid)
+            k.befDone := idMid
+            if mbBefOn and not na(k.cT2)
+                if k.cT2 < m_start(idMid) and k.cT2 >= m_start(idMid) - mLook * 60000
+                    m_box(idMid, k.cTop, k.cBot, k.cT1, mbBefC, mbBefT)
+        bool bull = l3 > k.h1
+        bool bear = h3 < k.l1
+        if bull or bear
+            [tp, bt] = f_anchor(bull, k.h1, k.l1, k.o1, k.c1, k.o2, k.c2, o3, c3, h3, l3, fvgVI)
+            if not na(idMid)
+                if na(k.inDone) or k.inDone != idMid
+                    k.inDone := idMid
+                    if mbInOn
+                        m_box(idMid, tp, bt, k.t1, mbInC, mbInT)
+            else
+                int idAft = m_hour(k.t2) - 1
+                if na(k.aftDone) or k.aftDone != idAft
+                    k.aftDone := idAft
+                    if mbAftOn
+                        m_box(idAft, tp, bt, k.t1, mbAftC, mbAftT)
+            k.cTop := tp
+            k.cBot := bt
+            k.cT1  := k.t1
+            k.cT2  := k.t2
+    k.o1 := k.o2
+    k.h1 := k.h2
+    k.l1 := k.l2
+    k.c1 := k.c2
+    k.t1 := k.t2
+    k.o2 := o3
+    k.h2 := h3
+    k.l2 := l3
+    k.c2 := c3
+    k.t2 := t3
+    0
+
+if macOn
+    if useLower and array.size(aO) > 0
+        for i = 0 to array.size(aO) - 1
+            m_feed(MB, array.get(aO, i), array.get(aH, i), array.get(aL, i), array.get(aC, i), array.get(aT, i))
+    else if useHigher
+        if newUp
+            m_feed(MB, uO, uH, uL, uC, uT)
+    else if not useLower
+        m_feed(MB, open, high, low, close, time)
+
+var array<line>  mVln = array.new<line>()
+var array<int>   mVid = array.new<int>()
+var array<label> mTlb = array.new<label>()
+var array<int>   mTid = array.new<int>()
+int mIdNow = m_id(time)
+int mIdPrev = mIdNow[1]
+bool mStart = macOn and not na(mIdNow) and (na(mIdPrev) or mIdNow != mIdPrev)
+bool mStop  = macOn and na(mIdNow) and not na(mIdPrev)
+if mStart
+    if mvOn
+        array.push(mVln, line.new(m_start(mIdNow), close, m_start(mIdNow), close + syminfo.mintick, xloc = xloc.bar_time, extend = extend.both, color = op(mvC, mvO), style = styleOf(mvS), width = mvW))
+        array.push(mVid, mIdNow)
+    if mtOn
+        string mTxt = str.format_time(m_start(mIdNow), "HH:mm", mTz) + " to " + str.format_time(m_end(mIdNow), "HH:mm", mTz) + (mtTx == "" ? "" : " " + mtTx)
+        array.push(mTlb, label.new(m_start(mIdNow), high, mTxt, xloc = xloc.bar_time, style = label.style_label_lower_left, color = color(na), textcolor = op(mtC, mtO), size = mtS, text_formatting = fmtOf(mtB, mtI)))
+        array.push(mTid, mIdNow)
+if mStop and mvOn
+    array.push(mVln, line.new(m_end(mIdPrev), close, m_end(mIdPrev), close + syminfo.mintick, xloc = xloc.bar_time, extend = extend.both, color = op(mvC, mvO), style = styleOf(mvS), width = mvW))
+    array.push(mVid, mIdPrev)
+
+int mNewest = m_hour(time)
+if array.size(mObjs) > 0
+    for i = array.size(mObjs) - 1 to 0
+        mobj w = array.get(mObjs, i)
+        if w.id <= mNewest - mN - 1
+            box.delete(w.bx)
+            line.delete(w.ce)
+            label.delete(w.lb)
+            array.remove(mObjs, i)
+        else if not w.frz
+            if time > w.endT
+                w.frz := true
+            else
+                w.bx.set_right(time)
+                if not na(w.ce)
+                    w.ce.set_x2(time)
+                if not na(w.lb)
+                    w.lb.set_x(time)
+if array.size(mVln) > 0
+    for i = array.size(mVln) - 1 to 0
+        if array.get(mVid, i) <= mNewest - mN - 1
+            line.delete(array.get(mVln, i))
+            array.remove(mVln, i)
+            array.remove(mVid, i)
+if array.size(mTlb) > 0
+    for i = array.size(mTlb) - 1 to 0
+        if array.get(mTid, i) <= mNewest - mN - 1
+            label.delete(array.get(mTlb, i))
+            array.remove(mTlb, i)
+            array.remove(mTid, i)
+
+alertcondition(mStart, "Macro opens (:50)", "Macro hourly: the macro has opened")
+alertcondition(mStop, "Macro closes (:10)", "Macro hourly: the macro has closed")

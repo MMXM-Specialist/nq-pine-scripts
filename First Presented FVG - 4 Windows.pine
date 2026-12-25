@@ -1,0 +1,436 @@
+//@version=6
+// ═══════════════════════════════════════════════════════════════════════════════
+//  FIRST PRESENTED FAIR VALUE GAP — four windows, one cycle
+// ═══════════════════════════════════════════════════════════════════════════════
+//  The cycle runs 6:00 PM to 6:00 PM New York. At 6:00 PM everything clears and
+//  a new cycle starts from zero. The date carried on each label is the TRADING
+//  day, so a gap formed at 7:13 PM on the 12th reads 11/13.
+//
+//  Four windows, each taking the FIRST fair value gap that forms inside it —
+//  first in time, size irrelevant, bullish or bearish, whichever comes first.
+//  Once a window has its gap it stops looking. A window with no gap draws
+//  nothing.
+//
+//      W1   7:01 PM - 7:29 PM      (evening, previous calendar date)
+//      W2  12:01 AM - 12:29 AM
+//      W3   9:31 AM - 9:59 AM      (New York open)
+//      W4   1:31 PM - 1:59 PM      (PM session open)
+//
+//  THE MIDDLE CANDLE is what must land inside the window. That is why the
+//  windows start at :01 and :31 rather than :00 and :30 — the same rule as the
+//  9:31 filter, so the gap exists in both electronic and regular hours.
+//
+//  Standard three-candle gap, read on 1-minute candles whatever the chart
+//  timeframe: bullish is candle 1 high to candle 3 low, bearish is candle 3
+//  high to candle 1 low. The box is anchored on candle 1.
+//
+//  BOX BEHAVIOUR: a box is never a ray into empty space. Its right edge sits on
+//  the current candle and steps one candle right as each new candle prints.
+//  Price trading through a gap changes nothing — the box keeps moving forward
+//  until the 6:00 PM reset.
+//
+//  DRAWING: every box exposes extend, border colour +
+//  opacity + thickness + style, middle line on/off + colour + opacity +
+//  thickness + style (this is consequent encroachment), background on/off +
+//  colour + opacity, and text — content, colour, size (default 14), font,
+//  vertical align (default inside) and horizontal align (default right).
+//  A LABEL never draws with a background: label.style_none + color(na).
+//  The text sits beside the box, placed by those
+//  same align inputs. Every signal fires through a dynamic alert() with an
+//  optional Slack JSON wrapper.
+//
+//  NOTE ON BOLD / ITALIC: Pine exposes no bold or italic attribute for label
+//  text. Font family (Default / Monospace) is exposed in its place.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+indicator("First Presented FVG - 4 Windows", "FPFVG 4", overlay = true,
+     max_boxes_count = 100, max_lines_count = 100, max_labels_count = 100)
+
+G_C  = "1 - Cycle & windows"
+G_W1 = "2 - Window 1 box  (7:01-7:29 PM)"
+G_W2 = "3 - Window 2 box  (12:01-12:29 AM)"
+G_W3 = "4 - Window 3 box  (9:31-9:59 AM)"
+G_W4 = "5 - Window 4 box  (1:31-1:59 PM)"
+G_TB = "6 - Status panel"
+G_A  = "7 - Alerts"
+
+O_STYLE = "Solid"
+O_FONT  = "Default"
+
+f_lstyle(_s) => _s == "Dashed" ? line.style_dashed : _s == "Dotted" ? line.style_dotted : line.style_solid
+f_font(_f)   => _f == "Monospace" ? font.family_monospace : font.family_default
+f_halign(_h) => _h == "Left" ? text.align_left : _h == "Center" ? text.align_center : text.align_right
+// Pine centres label text on its anchor. These styles push the body off the
+// anchor instead, so the text begins beside the box rather than straddling it.
+// color(na) keeps the pointer invisible — the label still has no background.
+f_labsty(_h) => _h == "Left" ? label.style_label_right : _h == "Center" ? label.style_none : label.style_label_left
+f_extend(_e) => _e == "Left" ? extend.left : _e == "Right" ? extend.right : _e == "Both" ? extend.both : extend.none
+f_tpos(_p)   => _p == "Top left" ? position.top_left : _p == "Top center" ? position.top_center : _p == "Top right" ? position.top_right : _p == "Middle left" ? position.middle_left : _p == "Middle right" ? position.middle_right : _p == "Bottom left" ? position.bottom_left : _p == "Bottom center" ? position.bottom_center : position.bottom_right
+
+// ═══════════════════════════ 1 - CYCLE & WINDOWS ══════════════════════════════
+tzIn   = input.string("America/New_York", "Time zone", group = G_C)
+resetH = input.int(18, "Cycle resets at (hour)", minval = 0, maxval = 23, group = G_C,
+     tooltip = "6:00 PM by default. Everything clears and a new cycle begins.")
+detTF  = input.string("1", "Detect gaps on", options = ["1", "3", "5", "15"], group = G_C,
+     tooltip = "Minutes. 1-minute is the first-presented standard and works on any chart timeframe.")
+use24  = input.bool(true, "24-hour clock in labels", group = G_C)
+keepHist = input.bool(false, "Keep previous cycles' boxes", group = G_C)
+
+w1on = input.bool(true, "W1", inline = "W1", group = G_C)
+w1sh = input.int(19, "", minval = 0, maxval = 23, inline = "W1", group = G_C)
+w1sm = input.int(1,  ":", minval = 0, maxval = 59, inline = "W1", group = G_C)
+w1eh = input.int(19, "to", minval = 0, maxval = 23, inline = "W1", group = G_C)
+w1em = input.int(29, ":", minval = 0, maxval = 59, inline = "W1", group = G_C)
+
+w2on = input.bool(true, "W2", inline = "W2", group = G_C)
+w2sh = input.int(0, "", minval = 0, maxval = 23, inline = "W2", group = G_C)
+w2sm = input.int(1, ":", minval = 0, maxval = 59, inline = "W2", group = G_C)
+w2eh = input.int(0, "to", minval = 0, maxval = 23, inline = "W2", group = G_C)
+w2em = input.int(29, ":", minval = 0, maxval = 59, inline = "W2", group = G_C)
+
+w3on = input.bool(true, "W3", inline = "W3", group = G_C)
+w3sh = input.int(9, "", minval = 0, maxval = 23, inline = "W3", group = G_C)
+w3sm = input.int(31, ":", minval = 0, maxval = 59, inline = "W3", group = G_C)
+w3eh = input.int(9, "to", minval = 0, maxval = 23, inline = "W3", group = G_C)
+w3em = input.int(59, ":", minval = 0, maxval = 59, inline = "W3", group = G_C)
+
+w4on = input.bool(true, "W4", inline = "W4", group = G_C)
+w4sh = input.int(13, "", minval = 0, maxval = 23, inline = "W4", group = G_C)
+w4sm = input.int(31, ":", minval = 0, maxval = 59, inline = "W4", group = G_C)
+w4eh = input.int(13, "to", minval = 0, maxval = 23, inline = "W4", group = G_C)
+w4em = input.int(59, ":", minval = 0, maxval = 59, inline = "W4", group = G_C)
+
+// ═══════════════════════════ BOX STYLE INPUTS ═════════════════════════════════
+// Window 1
+x1Ext  = input.string("None", "Extend", options = ["None", "Left", "Right", "Both"], group = G_W1)
+x1BdC  = input.color(color.new(#787b86, 0), "Border", inline = "B", group = G_W1)
+x1BdO  = input.int(0, "Opacity %", minval = 0, maxval = 100, inline = "B", group = G_W1)
+x1BdW  = input.int(1, "Thickness", minval = 0, maxval = 10, inline = "B2", group = G_W1)
+x1BdS  = input.string(O_STYLE, "Style", options = ["Solid", "Dashed", "Dotted"], inline = "B2", group = G_W1)
+x1MOn  = input.bool(true, "Middle line (CE)", inline = "M", group = G_W1)
+x1MC   = input.color(color.new(#787b86, 0), "", inline = "M", group = G_W1)
+x1MO   = input.int(40, "Opacity %", minval = 0, maxval = 100, inline = "M", group = G_W1)
+x1MW   = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "M2", group = G_W1)
+x1MS   = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "M2", group = G_W1)
+x1FOn  = input.bool(true, "Background", inline = "F", group = G_W1)
+x1FC   = input.color(color.new(#787b86, 0), "", inline = "F", group = G_W1)
+x1FO   = input.int(85, "Opacity %", minval = 0, maxval = 100, inline = "F", group = G_W1)
+x1Txt  = input.string("First Presented", "Text", group = G_W1)
+x1TxC  = input.color(color.new(#b2b5be, 0), "Text color", inline = "T", group = G_W1)
+x1TxS  = input.int(14, "Size", minval = 1, maxval = 60, inline = "T", group = G_W1)
+x1Fnt  = input.string(O_FONT, "Font", options = ["Default", "Monospace"], inline = "T", group = G_W1)
+x1VA   = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "A", group = G_W1)
+x1HA   = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "A", group = G_W1)
+
+// Window 2
+x2Ext  = input.string("None", "Extend", options = ["None", "Left", "Right", "Both"], group = G_W2)
+x2BdC  = input.color(color.new(#787b86, 0), "Border", inline = "B", group = G_W2)
+x2BdO  = input.int(0, "Opacity %", minval = 0, maxval = 100, inline = "B", group = G_W2)
+x2BdW  = input.int(1, "Thickness", minval = 0, maxval = 10, inline = "B2", group = G_W2)
+x2BdS  = input.string(O_STYLE, "Style", options = ["Solid", "Dashed", "Dotted"], inline = "B2", group = G_W2)
+x2MOn  = input.bool(true, "Middle line (CE)", inline = "M", group = G_W2)
+x2MC   = input.color(color.new(#787b86, 0), "", inline = "M", group = G_W2)
+x2MO   = input.int(40, "Opacity %", minval = 0, maxval = 100, inline = "M", group = G_W2)
+x2MW   = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "M2", group = G_W2)
+x2MS   = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "M2", group = G_W2)
+x2FOn  = input.bool(true, "Background", inline = "F", group = G_W2)
+x2FC   = input.color(color.new(#787b86, 0), "", inline = "F", group = G_W2)
+x2FO   = input.int(85, "Opacity %", minval = 0, maxval = 100, inline = "F", group = G_W2)
+x2Txt  = input.string("First Presented", "Text", group = G_W2)
+x2TxC  = input.color(color.new(#b2b5be, 0), "Text color", inline = "T", group = G_W2)
+x2TxS  = input.int(14, "Size", minval = 1, maxval = 60, inline = "T", group = G_W2)
+x2Fnt  = input.string(O_FONT, "Font", options = ["Default", "Monospace"], inline = "T", group = G_W2)
+x2VA   = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "A", group = G_W2)
+x2HA   = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "A", group = G_W2)
+
+// Window 3
+x3Ext  = input.string("None", "Extend", options = ["None", "Left", "Right", "Both"], group = G_W3)
+x3BdC  = input.color(color.new(#26a69a, 0), "Border", inline = "B", group = G_W3)
+x3BdO  = input.int(0, "Opacity %", minval = 0, maxval = 100, inline = "B", group = G_W3)
+x3BdW  = input.int(1, "Thickness", minval = 0, maxval = 10, inline = "B2", group = G_W3)
+x3BdS  = input.string(O_STYLE, "Style", options = ["Solid", "Dashed", "Dotted"], inline = "B2", group = G_W3)
+x3MOn  = input.bool(true, "Middle line (CE)", inline = "M", group = G_W3)
+x3MC   = input.color(color.new(#26a69a, 0), "", inline = "M", group = G_W3)
+x3MO   = input.int(40, "Opacity %", minval = 0, maxval = 100, inline = "M", group = G_W3)
+x3MW   = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "M2", group = G_W3)
+x3MS   = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "M2", group = G_W3)
+x3FOn  = input.bool(true, "Background", inline = "F", group = G_W3)
+x3FC   = input.color(color.new(#26a69a, 0), "", inline = "F", group = G_W3)
+x3FO   = input.int(85, "Opacity %", minval = 0, maxval = 100, inline = "F", group = G_W3)
+x3Txt  = input.string("First Presented", "Text", group = G_W3)
+x3TxC  = input.color(color.new(#b2b5be, 0), "Text color", inline = "T", group = G_W3)
+x3TxS  = input.int(14, "Size", minval = 1, maxval = 60, inline = "T", group = G_W3)
+x3Fnt  = input.string(O_FONT, "Font", options = ["Default", "Monospace"], inline = "T", group = G_W3)
+x3VA   = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "A", group = G_W3)
+x3HA   = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "A", group = G_W3)
+
+// Window 4
+x4Ext  = input.string("None", "Extend", options = ["None", "Left", "Right", "Both"], group = G_W4)
+x4BdC  = input.color(color.new(#2962ff, 0), "Border", inline = "B", group = G_W4)
+x4BdO  = input.int(0, "Opacity %", minval = 0, maxval = 100, inline = "B", group = G_W4)
+x4BdW  = input.int(1, "Thickness", minval = 0, maxval = 10, inline = "B2", group = G_W4)
+x4BdS  = input.string(O_STYLE, "Style", options = ["Solid", "Dashed", "Dotted"], inline = "B2", group = G_W4)
+x4MOn  = input.bool(true, "Middle line (CE)", inline = "M", group = G_W4)
+x4MC   = input.color(color.new(#2962ff, 0), "", inline = "M", group = G_W4)
+x4MO   = input.int(40, "Opacity %", minval = 0, maxval = 100, inline = "M", group = G_W4)
+x4MW   = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "M2", group = G_W4)
+x4MS   = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "M2", group = G_W4)
+x4FOn  = input.bool(true, "Background", inline = "F", group = G_W4)
+x4FC   = input.color(color.new(#2962ff, 0), "", inline = "F", group = G_W4)
+x4FO   = input.int(85, "Opacity %", minval = 0, maxval = 100, inline = "F", group = G_W4)
+x4Txt  = input.string("First Presented", "Text", group = G_W4)
+x4TxC  = input.color(color.new(#b2b5be, 0), "Text color", inline = "T", group = G_W4)
+x4TxS  = input.int(14, "Size", minval = 1, maxval = 60, inline = "T", group = G_W4)
+x4Fnt  = input.string(O_FONT, "Font", options = ["Default", "Monospace"], inline = "T", group = G_W4)
+x4VA   = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "A", group = G_W4)
+x4HA   = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "A", group = G_W4)
+
+labRight = input.int(1, "Label offset from the box (bars)", minval = 0, maxval = 100, group = G_W4)
+
+// ═══════════════════════════ 6 - STATUS PANEL ═════════════════════════════════
+tblShow  = input.bool(true, "Show panel", group = G_TB)
+tblPos   = input.string("Bottom right", "Position", options = ["Top left", "Top center", "Top right", "Middle left", "Middle right", "Bottom left", "Bottom center", "Bottom right"], group = G_TB)
+tblSize  = input.int(14, "Text size", minval = 1, maxval = 60, group = G_TB)
+tblFont  = input.string(O_FONT, "Font", options = ["Default", "Monospace"], group = G_TB)
+tblHdrBg = input.color(color.new(#1e222d, 0),  "Header bg", inline = "H", group = G_TB)
+tblHdrTx = input.color(color.new(#ffffff, 0),  "Header text", inline = "H", group = G_TB)
+tblBg    = input.color(color.new(#131722, 20), "Cell bg", inline = "B", group = G_TB)
+tblTx    = input.color(color.new(#b2b5be, 0),  "Cell text", inline = "B", group = G_TB)
+tblBdr   = input.color(color.new(#363a45, 0),  "Border", inline = "B", group = G_TB)
+
+// ═══════════════════════════ 7 - ALERTS ═══════════════════════════════════════
+alFound = input.bool(true, "Alert when a window's gap is found", group = G_A)
+slackOn = input.bool(false, "Wrap messages as Slack JSON", group = G_A)
+alTag   = input.string("FPFVG", "Message tag", group = G_A)
+
+f_msg(_s) => slackOn ? '{"text":"' + _s + '"}' : _s
+f_px(_p)  => str.tostring(_p, format.mintick)
+f_clock(_t) => na(_t) ? "-" : str.format_time(_t, use24 ? "HH:mm" : "hh:mm a", tzIn)
+f_date(_y, _m, _d) => (_m < 10 ? "0" : "") + str.tostring(_m) + "/" + (_d < 10 ? "0" : "") + str.tostring(_d)
+
+// ═══════════════════════════ STYLE ARRAYS ═════════════════════════════════════
+var array<bool>   sOn   = array.from(w1on, w2on, w3on, w4on)
+var array<string> sExt  = array.from(x1Ext, x2Ext, x3Ext, x4Ext)
+var array<color>  sBdC  = array.from(x1BdC, x2BdC, x3BdC, x4BdC)
+var array<int>    sBdO  = array.from(x1BdO, x2BdO, x3BdO, x4BdO)
+var array<int>    sBdW  = array.from(x1BdW, x2BdW, x3BdW, x4BdW)
+var array<string> sBdS  = array.from(x1BdS, x2BdS, x3BdS, x4BdS)
+var array<bool>   sMOn  = array.from(x1MOn, x2MOn, x3MOn, x4MOn)
+var array<color>  sMC   = array.from(x1MC, x2MC, x3MC, x4MC)
+var array<int>    sMO   = array.from(x1MO, x2MO, x3MO, x4MO)
+var array<int>    sMW   = array.from(x1MW, x2MW, x3MW, x4MW)
+var array<string> sMS   = array.from(x1MS, x2MS, x3MS, x4MS)
+var array<bool>   sFOn  = array.from(x1FOn, x2FOn, x3FOn, x4FOn)
+var array<color>  sFC   = array.from(x1FC, x2FC, x3FC, x4FC)
+var array<int>    sFO   = array.from(x1FO, x2FO, x3FO, x4FO)
+var array<string> sTxt  = array.from(x1Txt, x2Txt, x3Txt, x4Txt)
+var array<color>  sTxC  = array.from(x1TxC, x2TxC, x3TxC, x4TxC)
+var array<int>    sTxS  = array.from(x1TxS, x2TxS, x3TxS, x4TxS)
+var array<string> sFnt  = array.from(x1Fnt, x2Fnt, x3Fnt, x4Fnt)
+var array<string> sVA   = array.from(x1VA, x2VA, x3VA, x4VA)
+var array<string> sHA   = array.from(x1HA, x2HA, x3HA, x4HA)
+var array<int>    sSH   = array.from(w1sh, w2sh, w3sh, w4sh)
+var array<int>    sSM   = array.from(w1sm, w2sm, w3sm, w4sm)
+var array<int>    sEH   = array.from(w1eh, w2eh, w3eh, w4eh)
+var array<int>    sEM   = array.from(w1em, w2em, w3em, w4em)
+
+// ═══════════════════════════ STATE ════════════════════════════════════════════
+var int cycKey = 0
+var int tdY = na
+var int tdM = na
+var int tdD = na
+
+var array<int>   wS    = array.new_int(4, na)
+var array<int>   wE    = array.new_int(4, na)
+var array<bool>  wGot  = array.new_bool(4, false)
+var array<float> wTop  = array.new_float(4, na)
+var array<float> wBot  = array.new_float(4, na)
+var array<int>   wLft  = array.new_int(4, na)
+var array<int>   wMidT = array.new_int(4, na)
+var array<box>   wBox  = array.new<box>(4)
+var array<line>  wMidL = array.new<line>(4)
+var array<label> wLab  = array.new<label>(4)
+
+// rolling three-candle buffer on the detection timeframe
+var float c1h = na
+var float c1l = na
+var int   c1t = na
+var float c2h = na
+var float c2l = na
+var int   c2t = na
+
+// ═══════════════════════════ DATA SOURCE ══════════════════════════════════════
+detSec = timeframe.in_seconds(detTF)
+useLTF = timeframe.in_seconds() > detSec
+aT = request.security_lower_tf(syminfo.tickerid, detTF, time, ignore_invalid_timeframe = true)
+aH = request.security_lower_tf(syminfo.tickerid, detTF, high, ignore_invalid_timeframe = true)
+aL = request.security_lower_tf(syminfo.tickerid, detTF, low,  ignore_invalid_timeframe = true)
+
+// ═══════════════════════════ CYCLE ROLL (6 PM) ════════════════════════════════
+dNoon  = timestamp(tzIn, year(time, tzIn), month(time, tzIn), dayofmonth(time, tzIn), 12, 0)
+tdNoon = hour(time, tzIn) >= resetH ? dNoon + 86400000 : dNoon
+eNoon  = tdNoon - 86400000
+kY = year(tdNoon, tzIn)
+kM = month(tdNoon, tzIn)
+kD = dayofmonth(tdNoon, tzIn)
+kk = kY * 10000 + kM * 100 + kD
+
+if na(cycKey) or kk != cycKey
+    cycKey := kk
+    tdY := kY
+    tdM := kM
+    tdD := kD
+    for i = 0 to 3
+        sh = array.get(sSH, i)
+        sm = array.get(sSM, i)
+        eh = array.get(sEH, i)
+        em = array.get(sEM, i)
+        eve = sh >= resetH
+        wy = eve ? year(eNoon, tzIn) : kY
+        wm = eve ? month(eNoon, tzIn) : kM
+        wd = eve ? dayofmonth(eNoon, tzIn) : kD
+        array.set(wS, i, timestamp(tzIn, wy, wm, wd, sh, sm))
+        array.set(wE, i, timestamp(tzIn, wy, wm, wd, eh, em))
+        array.set(wGot, i, false)
+        array.set(wTop, i, na)
+        array.set(wBot, i, na)
+        array.set(wLft, i, na)
+        array.set(wMidT, i, na)
+        if not keepHist
+            box.delete(array.get(wBox, i))
+            line.delete(array.get(wMidL, i))
+            label.delete(array.get(wLab, i))
+        array.set(wBox, i, na)
+        array.set(wMidL, i, na)
+        array.set(wLab, i, na)
+    c1h := na
+    c1l := na
+    c1t := na
+    c2h := na
+    c2l := na
+    c2t := na
+
+// ═══════════════════════════ DETECT ═══════════════════════════════════════════
+// Three candles on the detection timeframe. Candle 2 is the imbalance candle and
+// its time is what must fall inside a window.
+if useLTF and array.size(aT) > 0
+    for j = 0 to array.size(aT) - 1
+        t3 = array.get(aT, j)
+        h3 = array.get(aH, j)
+        l3 = array.get(aL, j)
+        if not na(t3) and not na(h3) and not na(l3)
+            if not na(c1t) and not na(c2t)
+                bull = l3 > c1h
+                bear = h3 < c1l
+                if bull or bear
+                    gTop = bull ? l3 : c1l
+                    gBot = bull ? c1h : h3
+                    for i = 0 to 3
+                        if array.get(sOn, i) and not array.get(wGot, i) and c2t >= array.get(wS, i) and c2t <= array.get(wE, i)
+                            array.set(wGot, i, true)
+                            array.set(wTop, i, gTop)
+                            array.set(wBot, i, gBot)
+                            array.set(wLft, i, c1t)
+                            array.set(wMidT, i, c2t)
+            c1h := c2h
+            c1l := c2l
+            c1t := c2t
+            c2h := h3
+            c2l := l3
+            c2t := t3
+else
+    if not na(c1t) and not na(c2t)
+        bull2 = low > c1h
+        bear2 = high < c1l
+        if bull2 or bear2
+            gTop2 = bull2 ? low : c1l
+            gBot2 = bull2 ? c1h : high
+            for i = 0 to 3
+                if array.get(sOn, i) and not array.get(wGot, i) and c2t >= array.get(wS, i) and c2t <= array.get(wE, i)
+                    array.set(wGot, i, true)
+                    array.set(wTop, i, gTop2)
+                    array.set(wBot, i, gBot2)
+                    array.set(wLft, i, c1t)
+                    array.set(wMidT, i, c2t)
+    c1h := c2h
+    c1l := c2l
+    c1t := c2t
+    c2h := high
+    c2l := low
+    c2t := time
+
+// ═══════════════════════════ DRAW & WALK FORWARD ══════════════════════════════
+// The right edge sits on the current candle and steps forward with price. It
+// never freezes and never runs into empty space.
+if barstate.isconfirmed or barstate.islast
+    for i = 0 to 3
+        if array.get(wGot, i)
+            top = array.get(wTop, i)
+            bot = array.get(wBot, i)
+            lft = array.get(wLft, i)
+            mid = (top + bot) / 2
+            bx = array.get(wBox, i)
+            if na(bx)
+                nb = box.new(lft, top, time, bot, xloc = xloc.bar_time,
+                     border_color = color.new(array.get(sBdC, i), array.get(sBdO, i)),
+                     border_width = array.get(sBdW, i),
+                     border_style = f_lstyle(array.get(sBdS, i)),
+                     extend = f_extend(array.get(sExt, i)),
+                     bgcolor = array.get(sFOn, i) ? color.new(array.get(sFC, i), array.get(sFO, i)) : color(na))
+                array.set(wBox, i, nb)
+                if array.get(sMOn, i)
+                    nl = line.new(lft, mid, time, mid, xloc = xloc.bar_time,
+                         extend = f_extend(array.get(sExt, i)),
+                         color = color.new(array.get(sMC, i), array.get(sMO, i)),
+                         style = f_lstyle(array.get(sMS, i)),
+                         width = array.get(sMW, i))
+                    array.set(wMidL, i, nl)
+                txt = f_clock(array.get(wMidT, i)) + " " + f_date(tdY, tdM, tdD) + " " + array.get(sTxt, i)
+                va = array.get(sVA, i)
+                ly = va == "Top" ? top : va == "Bottom" ? bot : mid
+                ha = array.get(sHA, i)
+                lx = ha == "Left" ? lft : ha == "Center" ? math.round((lft + time) / 2) : time + labRight * timeframe.in_seconds() * 1000
+                nlab = label.new(lx, ly, text = txt, xloc = xloc.bar_time, yloc = yloc.price,
+                     style = f_labsty(ha), color = color(na),
+                     textcolor = array.get(sTxC, i), size = array.get(sTxS, i),
+                     textalign = f_halign(ha), text_font_family = f_font(array.get(sFnt, i)))
+                array.set(wLab, i, nlab)
+                if alFound
+                    alert(f_msg(alTag + " | " + syminfo.ticker + " | W" + str.tostring(i + 1) + " " +
+                         f_clock(array.get(wS, i)) + "-" + f_clock(array.get(wE, i)) +
+                         " | FIRST PRESENTED FVG " + f_clock(array.get(wMidT, i)) + " " + f_date(tdY, tdM, tdD) +
+                         " | top " + f_px(top) + " | CE " + f_px(mid) + " | bottom " + f_px(bot)),
+                         alert.freq_once_per_bar_close)
+            else
+                box.set_right(bx, time)
+                ml = array.get(wMidL, i)
+                if not na(ml)
+                    line.set_x2(ml, time)
+                lb = array.get(wLab, i)
+                if not na(lb)
+                    ha2 = array.get(sHA, i)
+                    lx2 = ha2 == "Left" ? lft : ha2 == "Center" ? math.round((lft + time) / 2) : time + labRight * timeframe.in_seconds() * 1000
+                    label.set_x(lb, lx2)
+
+// ═══════════════════════════ STATUS PANEL ═════════════════════════════════════
+f_cell(_tb, _c, _r, _t, _bg, _tx, _al) =>
+    table.cell(_tb, _c, _r, _t, bgcolor = _bg, text_color = _tx, text_size = tblSize,
+         text_font_family = f_font(tblFont), text_halign = _al)
+
+var table tb = na
+if tblShow and barstate.islast
+    table.delete(tb)
+    tb := table.new(f_tpos(tblPos), 5, 5, border_width = 1, border_color = tblBdr, frame_width = 1, frame_color = tblBdr)
+    f_cell(tb, 0, 0, "FPFVG " + f_date(tdY, tdM, tdD), tblHdrBg, tblHdrTx, text.align_left)
+    f_cell(tb, 1, 0, "WINDOW", tblHdrBg, tblHdrTx, text.align_center)
+    f_cell(tb, 2, 0, "FORMED", tblHdrBg, tblHdrTx, text.align_center)
+    f_cell(tb, 3, 0, "TOP", tblHdrBg, tblHdrTx, text.align_center)
+    f_cell(tb, 4, 0, "BOTTOM", tblHdrBg, tblHdrTx, text.align_center)
+    for i = 0 to 3
+        r = i + 1
+        got = array.get(wGot, i)
+        f_cell(tb, 0, r, "W" + str.tostring(i + 1), tblBg, array.get(sBdC, i), text.align_left)
+        f_cell(tb, 1, r, f_clock(array.get(wS, i)) + "-" + f_clock(array.get(wE, i)), tblBg, tblTx, text.align_center)
+        f_cell(tb, 2, r, got ? f_clock(array.get(wMidT, i)) : (array.get(sOn, i) ? "watching" : "off"), tblBg, tblTx, text.align_center)
+        f_cell(tb, 3, r, got ? f_px(array.get(wTop, i)) : "-", tblBg, tblTx, text.align_center)
+        f_cell(tb, 4, r, got ? f_px(array.get(wBot, i)) : "-", tblBg, tblTx, text.align_center)
