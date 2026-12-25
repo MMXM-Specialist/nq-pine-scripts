@@ -24,7 +24,7 @@ Marks the open of each hour and each 15-minute quarter, the first fair value gap
 Marks the first fair value gap that forms in each of four New York time windows: 7:01-7:29 PM, 12:01-12:29 AM, 9:31-9:59 AM and 1:31-1:59 PM. Use it on a 1-minute chart. It is not made for seconds charts.
 
 ### Valid BOS + Liquidity Sweeps SFP + Inverse FVG (Combined)
-Breaks of structure, valid pullbacks and protective levels, liquidity sweeps with volume, inverse fair value gaps, and the Unicorn pattern, in one indicator.
+Breaks of structure, valid pullbacks and protective levels, liquidity sweeps with volume, inverse fair value gaps, the Unicorn pattern, and a breaker to breaker setup, in one indicator.
 
 ### Time-Based Range - 3 Entry Models + SD
 Marks the high and low of three one-hour windows (1:12-2:12 AM, 8:12-9:12 AM and 6:12-7:12 PM New York), then one measurement from the range at a time, and three entry models. Made for a 5-minute chart.

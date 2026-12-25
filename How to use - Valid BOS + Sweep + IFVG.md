@@ -17,17 +17,18 @@ By default the script only marks fair value gaps (FVG and IFVG) during the macro
 The hour from 6:00 to 7:00 PM New York still shows no gaps. To see them there too, untick **Keep the 18:00-19:00 marking hour dark** in ICT Macro Settings.
 
 ## Do not want to see the entries?
-There are three entry models. You can turn off one, two or all three.
+There are four entry models. You can turn off any of them.
 
 | Entry model | Section in the settings | Untick |
 |---|---|---|
 | Sweep, then inverse FVG | **11 - Sweep -> IFVG model** | **Show the model** |
 | Valid pullback, then the first FVG | **12 - Entry model 3** | **Run this entry model** |
 | Unicorn (breaker + FVG) | **13 - Unicorn** | **Run the Unicorn block** |
+| Breaker to breaker | **14 - Breaker to breaker** | **Run the breaker to breaker block** |
 
 If you turn off the second one, also untick **Show the results table** in section **12e**.
 
-With all three off you still get the structure, the sweeps and the gaps.
+With all of them off you still get the structure, the sweeps and the gaps.
 
 ## What it shows
 - **BOS and MSS lines:** where structure broke or shifted.
@@ -36,6 +37,19 @@ With all three off you still get the structure, the sweeps and the gaps.
 - **Liquidity sweeps:** a high or low that got taken, with how heavy the volume was. **SFP VOL** marks the ones that pass the volume and quality checks.
 - **FVG and IFVG:** fair value gaps, and gaps that price closed through.
 - **Unicorn:** a breaker block marked 1 and a fair value gap marked 2 in the same place.
+- **Breaker to breaker:** price returns into one breaker and the target is inside the opposite one.
+
+## Breaker to breaker (section 14)
+**Short:** a low is purged and price breaks up (+Breaker). Later a high is purged into a higher timeframe fair value gap and price breaks down (-Breaker).
+- **Entry:** price comes back into the -Breaker, which must be above EQ.
+- **Stop:** the high of the -Breaker.
+- **Target:** the middle of the +Breaker, which must be below EQ.
+
+**Long** is the same thing upside down.
+
+**A+** means the high or low reached a fair value gap on a timeframe you ticked: Daily, 6H, 4H, 1H or 15m. All five start on. Untick the ones you do not want. With all five on, almost every setup gets the A+ tag, so tick fewer to be more selective.
+
+This part is new and has had very little testing. Study it before you rely on it.
 
 ## Put it on your chart
 1. Open the script file on GitHub and press the copy button.
