@@ -815,8 +815,10 @@ if alOn and msg3 != ""
 // ======================= CISD3CANDLES ===============================
 // Buy: the last three down candles, in a row, the first one opening under the range low.
 // Sell: the last three up candles, in a row, the first one opening above the range high.
-// One more candle the same way before price trades through and the P comes off; if that
-// candle makes three in a row again, the P moves to the newest three.
+// While the run is still going (a 4th, 5th ... candle the same way), a wick through the
+// line does not count: the P moves to the newest three. The candle right after a run is
+// judged when it closes. After price has turned, one more candle the same way takes the P
+// off only if it trades past the low of the three (past the high for a sell).
 // Line: the open of the first of the three. Trades through = a wick past it is enough.
 type C3
     line  ln
@@ -826,15 +828,16 @@ type C3
     int   dir            // +1 buy, -1 sell
     int   src            // which session's range it belongs to: 0, 1, 2
     int   num            // which window of that session
+    float ex             // the low of the three (the high for a sell)
     bool  hit = false
 
 f_c3Txt(C3 p) =>
     not c3TxOn ? "" : (p.hit ? c3TxT : c3TxP) + (c3TxPx ? "  " + str.tostring(p.px, format.mintick) : "")
 
-f_c3New(array<C3> a, int dir, int src, int num) =>
+f_c3New(array<C3> a, int dir, int src, int num, float ex) =>
     float px  = open[2]
     string st = c3TxV == "Top" ? label.style_label_down : c3TxV == "Bottom" ? label.style_label_up : label.style_label_left
-    C3 p = C3.new(px = px, x1 = bar_index - 2, dir = dir, src = src, num = num)
+    C3 p = C3.new(px = px, x1 = bar_index - 2, dir = dir, src = src, num = num, ex = ex)
     p.ln := line.new(p.x1, px, bar_index, px, xloc = xloc.bar_index, color = color.new(c3C, c3Op), width = c3W, style = f_sty(c3Sty))
     p.lb := label.new(bar_index + c3Off, px, f_c3Txt(p), xloc = xloc.bar_index, style = st, color = color(na), textcolor = color.new(c3TxC, 0), size = c3TxSz, text_formatting = (c3Bold ? text.format_bold : text.format_none) + (c3Ital ? text.format_italic : text.format_none))
     array.push(a, p)
@@ -845,22 +848,23 @@ f_c3New(array<C3> a, int dir, int src, int num) =>
     array.size(a)
 
 // walk with price, and turn P into the real one on the candle that trades through
-f_c3Walk(array<C3> a) =>
+// wait = this candle comes right after the run and has not closed the other way
+f_c3Walk(array<C3> a, bool wait) =>
     for p in a
         if not p.hit or not c3Stop
             line.set_x2(p.ln, bar_index)
             label.set_x(p.lb, c3TxH == "Left" ? p.x1 : c3TxH == "Center" ? math.round((p.x1 + bar_index) / 2) : bar_index + c3Off)
-        if not p.hit and (p.dir == 1 ? high > p.px : low < p.px)
+        if not wait and not p.hit and (p.dir == 1 ? high > p.px : low < p.px)
             p.hit := true
             label.set_text(p.lb, f_c3Txt(p))
     array.size(a)
 
-// takes off a P that has not traded
-f_c3Drop(array<C3> a) =>
+// takes off a P that has not traded; past = only if price went past the three
+f_c3Drop(array<C3> a, bool past) =>
     int i = array.size(a) - 1
     while i >= 0
         C3 p = array.get(a, i)
-        if not p.hit
+        if not p.hit and (not past or (p.dir == 1 ? low < p.ex : high > p.ex))
             line.delete(p.ln)
             label.delete(p.lb)
             array.remove(a, i)
@@ -925,27 +929,31 @@ if t3.done and nz(t3.tEnd) > c3Fin and f_c3Day(nz(t3.tEnd)) == c3Today
     c3Hi  := t3.hi
     c3Lo  := t3.lo
 
+float c3Lo3 = math.min(low, low[1], low[2])
+float c3Hi3 = math.max(high, high[1], high[2])
 if c3On
     f_c3Old(c3Dn, c3Cnt)
     f_c3Old(c3Up, c3Cnt)
     if c3Fin != c3End
-        f_c3Drop(c3Dn)
-        f_c3Drop(c3Up)
+        f_c3Drop(c3Dn, false)
+        f_c3Drop(c3Up, false)
         c3End := c3Fin
-    f_c3Walk(c3Dn)
-    f_c3Walk(c3Up)
+    f_c3Walk(c3Dn, c3RunD >= 3 and (not barstate.isconfirmed or close < open))
+    f_c3Walk(c3Up, c3RunU >= 3 and (not barstate.isconfirmed or close > open))
     if barstate.isconfirmed
         c3RunD := close < open ? c3RunD + 1 : 0
         c3RunU := close > open ? c3RunU + 1 : 0
         if c3RunD > 0
-            f_c3Drop(c3Dn)
+            f_c3Drop(c3Dn, c3RunD < 4)
         if c3RunU > 0
-            f_c3Drop(c3Up)
+            f_c3Drop(c3Up, c3RunU < 4)
         if c3Src >= 0
             if c3Buy and c3RunD >= 3 and open[2] < c3Lo
-                f_c3New(c3Dn, 1, c3Src, array.get(c3Cnt, c3Src))
+                f_c3Drop(c3Dn, false)
+                f_c3New(c3Dn, 1, c3Src, array.get(c3Cnt, c3Src), c3Lo3)
             if c3Sell and c3RunU >= 3 and open[2] > c3Hi
-                f_c3New(c3Up, -1, c3Src, array.get(c3Cnt, c3Src))
+                f_c3Drop(c3Up, false)
+                f_c3New(c3Up, -1, c3Src, array.get(c3Cnt, c3Src), c3Hi3)
 
 // ------------------- axis price labels ------------------
 plot(axisLbl and s1On and t1.done ? t1.hi  : na, "LDN high", f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)

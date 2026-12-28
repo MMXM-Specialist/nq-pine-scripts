@@ -56,10 +56,20 @@ A three-candle pattern that only counts **outside** the range.
 - The line goes on the **open of the first** of the three.
 - **PCISD3candles** (P = potential): the pattern is set, but price has not traded through the line yet.
 - **CISD3candles:** price traded through the line. A wick is enough.
-- If another candle prints the same way first, the P comes off, or moves to the newest three.
+- If the run keeps going to four, five or more candles, the line **moves to the newest three**. A wick through the line does not count until the run ends.
+- After price turns, the P comes off if a later candle the same way trades past the low of the three (past the high for a sell).
 - It uses the latest range that finished that trading day (6 PM to 6 PM New York). Before a range has finished, it marks nothing.
 
 It was built on the **1-minute** chart. To hide it, untick **Mark CISD3candles**. To see more or fewer, change **Max marks to show, each side**.
+
+## Stop the order block and iFVG boxes from stretching across the chart
+When you first add the script, these boxes run all the way to the right edge. To make them **stop at the current candle and move with price**:
+
+1. Open the settings (the gear next to the script name).
+2. Go to group **6 - Entry zone boxes**.
+3. Change **Extend** from **Right** to **None**.
+
+That one setting covers all the entry boxes: the iFVG, the order block ("OB in liquidity") and the 3 candle rotation. To keep it that way every time you add the script, press **Defaults** at the bottom of the settings window and choose **Save as default**.
 
 ## What to turn off for a cleaner chart
 | To hide | Untick |
