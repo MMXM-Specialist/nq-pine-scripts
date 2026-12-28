@@ -29,10 +29,10 @@ For study only. It is not a trade signal and not financial advice.
 
 ## It is not marking a pattern I can see
 Check the **swing length**. A swing high only counts if it is the highest of that many candles on each side. One slightly higher candle nearby is enough to cancel it.
-- Unicorn: **Swing length, bars each side**. Starts at 8.
-- Breaker to breaker: **Swing length** in the BOS / MSS group. Starts at 7.
+- Unicorn: **Swing length, bars each side**. Starts at 6.
+- Breaker to breaker: **Swing length** in the BOS / MSS group. Starts at 6.
 
-Try **6** on both to catch smaller swings. It changes which setups you get, so some that showed before may be gone.
+A lower number catches smaller swings, a higher number only the bigger ones. Changing it changes which setups you get, so some that showed before may be gone.
 
 ## Breaker to breaker shows up a lot less
 That is normal. It needs all of these at once:

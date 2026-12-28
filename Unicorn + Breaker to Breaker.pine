@@ -45,7 +45,7 @@ GA = "BOS / MSS lines, timeframe A"
 aOn  = input.bool(false, "Show the BOS / MSS lines and texts on the chart (OFF = hidden, still read for the breaker setup)", group = GA)
 aCh  = input.bool(true, "Use the chart's timeframe", inline = "tf", group = GA)
 aTf  = input.timeframe("1", "or", inline = "tf", group = GA)
-aLen = input.int(7, "Swing length", minval = 1, group = GA, tooltip = "Pivot length (default 7): a swing high is the highest high of this many candles on each side.")
+aLen = input.int(6, "Swing length", minval = 1, group = GA, tooltip = "Pivot length (default 6): a swing high is the highest high of this many candles on each side.")
 aHL  = input.bool(false, "Use high / low for the break (off = the candle's close)", group = GA)
 aBos = input.bool(true, "Show BOS", inline = "bm", group = GA)
 aMss = input.bool(true, "Show MSS", inline = "bm", group = GA)
@@ -146,7 +146,7 @@ G_UQ = "Unicorn: breaker block (1) + fair value gap over it (2)"
 UQ_FC = "A candle closes through it (the Unicorn is over)"
 UQ_FT = "Price trades back into it (first return)"
 uqOn      = input.bool(true, "Run the Unicorn block", group = G_UQ)
-uqPiv     = input.int(8, "Swing length, bars each side", minval = 1, maxval = 20, group = G_UQ)
+uqPiv     = input.int(6, "Swing length, bars each side", minval = 1, maxval = 20, group = G_UQ)
 uqGapMin  = input.float(3.0, "Smallest gap in points, wick to wick", minval = 0, step = 0.25, group = G_UQ, tooltip = "Points of this chart's price, so 3 suits NQ / MNQ. Set it to 0 to take every gap.")
 uqVI      = input.bool(true, "Anchor the gap to the bodies when a volume imbalance exists", group = G_UQ, tooltip = "When candle bodies leave a volume imbalance, the gap edge uses the body and not the wick. The gap must still exist wick to wick.")
 uqLate    = input.int(1, "The gap may finish forming up to this many bars after the break", minval = 0, maxval = 50, group = G_UQ, tooltip = "A gap needs three candles. When the candle that breaks the High is the big one, the gap is only complete one bar later. 0 = the gap must already be there when the High breaks.")
