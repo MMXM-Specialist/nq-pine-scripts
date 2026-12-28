@@ -1,6 +1,6 @@
 # TradingView Pine scripts for NQ / MNQ
 
-Five free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
+Six free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
 
 ## How to use one
 1. Click the script, then the copy button.
@@ -14,6 +14,7 @@ Each script has its own short guide. Click to read it here.
 - [Q1-Q4 + Macro](<How to use - Q1-Q4 + Macro.md>)
 - [First Presented FVG](<How to use - First Presented FVG.md>)
 - [ICT SMT Divergence](<How to use - ICT SMT Divergence.md>)
+- [Unicorn + Breaker to Breaker](<How to use - Unicorn + Breaker to Breaker.md>)
 
 ## The scripts
 
@@ -32,8 +33,13 @@ Marks the high and low of three one-hour windows (1:12-2:12 AM, 8:12-9:12 AM and
 ### ICT SMT Divergence (NQ vs ES)
 Marks where only one of NQ and ES takes the previous high or low, by swings and by 90-minute and 22.5-minute cycles. Use it on a chart of 5 minutes or lower.
 
+### Unicorn + Breaker to Breaker
+Marks the Unicorn (a breaker block with a fair value gap over it) and the breaker to breaker setup (entry on one breaker, target inside the other). Made for a 1-minute chart.
+
 ## Credits and licenses
 The time-based ranges and the three entry models in the Time-Based Range script come from **Rauf**. Thank you, Rauf.
+
+The BOS / MSS detection in the Unicorn + Breaker to Breaker script is **Lenny_Kiruthu**'s, under the same Mozilla Public License 2.0 linked below.
 
 The combined script includes other people's work, changed to fit:
 - **Lenny_Kiruthu**, "Multi Timeframe Break of Structure(BOS) & Market Structure Shift(MSS)", [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/)

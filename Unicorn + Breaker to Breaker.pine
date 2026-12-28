@@ -1,0 +1,1017 @@
+//@version=6
+// =============================================================================
+//  UNICORN - BREAKER BLOCK (1) + FAIR VALUE GAP (2)  +  BREAKER TO BREAKER
+//
+//  Unicorn: low, high, lower low, higher high. Box 1 is the breaker block, box 2 is
+//  the fair value gap over it. Mirrored for sells.
+//  Breaker to breaker: entry on one breaker, target inside the opposite one.
+//
+//  CREDIT AND LICENSE
+//  - BOS / MSS detection: from "Multi Timeframe Break of Structure(BOS) &
+//    Market Structure Shift(MSS)", (c) Lenny_Kiruthu, Mozilla Public License 2.0
+//    https://mozilla.org/MPL/2.0/   Modified: ported from Pine v5 to v6.
+//  Keep this credit if you copy or change it.
+//
+//  Study and annotation tool. Not a trade signal and not financial advice.
+// =============================================================================
+indicator("Unicorn - Breaker Block (1) + Fair Value Gap (2) + Breaker to Breaker", shorttitle = "UNICORN + B2B", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+type Sx
+    bool on
+    color c
+    int w
+    string s
+    bool px
+    string tB
+    string tM
+    bool tf
+    color tc
+    int ts
+    bool b
+    bool i
+    string va
+    string ha
+
+type Lv
+    line ln
+    label lb
+    int x1
+    float y
+
+GH = "How much history to show"
+setupsN = input.int(10, "BOS / MSS lines to show (per timeframe)", minval = 1, maxval = 100, group = GH, tooltip = "How many past BOS / MSS lines stay on the chart for each timeframe. Older ones are removed.")
+
+GA = "BOS / MSS lines, timeframe A"
+aOn  = input.bool(false, "Show the BOS / MSS lines and texts on the chart (OFF = hidden, still read for the breaker setup)", group = GA)
+aCh  = input.bool(true, "Use the chart's timeframe", inline = "tf", group = GA)
+aTf  = input.timeframe("1", "or", inline = "tf", group = GA)
+aLen = input.int(7, "Swing length", minval = 1, group = GA, tooltip = "Pivot length (default 7): a swing high is the highest high of this many candles on each side.")
+aHL  = input.bool(false, "Use high / low for the break (off = the candle's close)", group = GA)
+aBos = input.bool(true, "Show BOS", inline = "bm", group = GA)
+aMss = input.bool(true, "Show MSS", inline = "bm", group = GA)
+aC  = input.color(color.gray, "Color", inline = "c", group = GA)
+aO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = GA)
+aW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = GA)
+aS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = GA)
+aP  = input.bool(false, "Price label: write the price under the text", group = GA)
+aTB = input.string("BOS", "Text - break of structure", inline = "x", group = GA)
+aTM = input.string("MSS", "structure shift", inline = "x", group = GA)
+aTF = input.bool(true, "Write the timeframe under the text", group = GA)
+aTC = input.color(color.gray, "Text color", inline = "t", group = GA)
+aTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = GA)
+aB  = input.bool(false, "Bold", inline = "f", group = GA)
+aI  = input.bool(false, "Italic", inline = "f", group = GA)
+aV  = input.string("Auto", "Vertical", options = ["Auto", "Top", "Middle", "Bottom"], inline = "a", group = GA, tooltip = "Auto = outside the break: above the line for a break up, below it for a break down.")
+aH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = GA)
+Sx sA = Sx.new(aOn, color.new(aC, 100 - aO), aW, aS, aP, aTB, aTM, aTF, aTC, aTS, aB, aI, aV, aH)
+
+f_ls(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+f_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+f_lsty(string va, string ha) => va == "Top" ? label.style_label_down : va == "Bottom" ? label.style_label_up : ha == "Left" ? label.style_label_right : ha == "Center" ? label.style_none : label.style_label_left
+f_tfs(string tf) =>
+    int sec = timeframe.in_seconds(tf)
+    sec < 60 ? str.tostring(sec) + "Sec" : sec < 3600 ? str.tostring(sec / 60) + "Min" : sec < 86400 ? str.tostring(sec / 3600) + "H" : sec == 86400 ? "D" : tf
+
+// ======================================================================
+// BOS / MSS   (detection (c) Lenny_Kiruthu, MPL 2.0)
+// ======================================================================
+f_ms(float sh, float sl, int pivT, float pxHi, float pxLo) =>
+    var float prevHigh = na
+    var float prevLow = na
+    var int prevHighT = na
+    var int prevLowT = na
+    var bool highPresent = false
+    var bool lowPresent = false
+    var int prevType = 0
+    int evH = 0
+    int evL = 0
+    float lvH = na
+    float lvL = na
+    int tH = na
+    int tL = na
+    if not na(sh)
+        prevHigh := sh
+        prevHighT := pivT
+        highPresent := true
+    if not na(sl)
+        prevLow := sl
+        prevLowT := pivT
+        lowPresent := true
+    if pxHi > prevHigh and highPresent
+        highPresent := false
+        evH := prevType == 1 ? 1 : prevType == -1 ? 2 : 0
+        lvH := prevHigh
+        tH := prevHighT
+        prevType := 1
+    if pxLo < prevLow and lowPresent
+        lowPresent := false
+        evL := prevType == -1 ? 1 : prevType == 1 ? 2 : 0
+        lvL := prevLow
+        tL := prevLowT
+        prevType := -1
+    [evH, lvH, tH, evL, lvL, tL]
+
+method draw(Sx s, array<Lv> arr, int ev, int dir, float lvl, int t0, string tfTxt) =>
+    if s.on and (ev == 1 or ev == 2) and not na(lvl) and not na(t0)
+        line ln = line.new(t0, lvl, time, lvl, xloc = xloc.bar_time, color = s.c, width = s.w, style = f_ls(s.s))
+        string t = (ev == 1 ? s.tB : s.tM) + (s.tf ? "\n" + tfTxt : "") + (s.px ? "\n" + str.tostring(lvl, format.mintick) : "")
+        bool above = s.va == "Top" or (s.va == "Auto" and dir > 0)
+        int x = s.ha == "Left" ? t0 : s.ha == "Right" ? time : int((t0 + time) / 2)
+        label lb = na
+        if t != ""
+            lb := label.new(x, lvl, t, xloc = xloc.bar_time, style = s.va == "Middle" ? label.style_none : above ? label.style_label_down : label.style_label_up, color = color(na), textcolor = s.tc, size = s.ts, text_formatting = f_fmt(s.b, s.i))
+        arr.push(Lv.new(ln, lb, t0, lvl))
+        while arr.size() > setupsN
+            Lv old = arr.shift()
+            line.delete(old.ln)
+            label.delete(old.lb)
+
+var array<Lv> arrA = array.new<Lv>()
+
+string tfA = aCh ? timeframe.period : aTf
+bool okA = aOn and timeframe.in_seconds(tfA) >= timeframe.in_seconds()
+[shA, slA, ptA] = request.security(syminfo.tickerid, tfA, [ta.pivothigh(high, aLen, aLen), ta.pivotlow(low, aLen, aLen), time[aLen]], gaps = barmerge.gaps_on)
+float hiA = request.security(syminfo.tickerid, tfA, aHL ? high : close)
+float loA = request.security(syminfo.tickerid, tfA, aHL ? low : close)
+[aEH, aLH, aTH, aEL, aLL, aTL] = f_ms(shA, slA, ptA, hiA, loA)
+f_keep(int ev, bool bos, bool mss) => ev == 1 and bos ? 1 : ev == 2 and mss ? 2 : 0
+if okA
+    sA.draw(arrA, f_keep(aEH, aBos, aMss), 1, aLH, aTH, f_tfs(tfA))
+    sA.draw(arrA, f_keep(aEL, aBos, aMss), -1, aLL, aTL, f_tfs(tfA))
+
+// ======================================================================
+// UNICORN: breaker block (1) + fair value gap over it (2)
+// ======================================================================
+G_UQ = "Unicorn: breaker block (1) + fair value gap over it (2)"
+UQ_FC = "A candle closes through it (the Unicorn is over)"
+UQ_FT = "Price trades back into it (first return)"
+uqOn      = input.bool(true, "Run the Unicorn block", group = G_UQ)
+uqPiv     = input.int(8, "Swing length, bars each side", minval = 1, maxval = 20, group = G_UQ)
+uqGapMin  = input.float(3.0, "Smallest gap in points, wick to wick", minval = 0, step = 0.25, group = G_UQ, tooltip = "Points of this chart's price, so 3 suits NQ / MNQ. Set it to 0 to take every gap.")
+uqVI      = input.bool(true, "Anchor the gap to the bodies when a volume imbalance exists", group = G_UQ, tooltip = "When candle bodies leave a volume imbalance, the gap edge uses the body and not the wick. The gap must still exist wick to wick.")
+uqLate    = input.int(1, "The gap may finish forming up to this many bars after the break", minval = 0, maxval = 50, group = G_UQ, tooltip = "A gap needs three candles. When the candle that breaks the High is the big one, the gap is only complete one bar later. 0 = the gap must already be there when the High breaks.")
+uqMaxGap  = input.int(4, "Open gaps remembered each side", minval = 1, maxval = 50, group = G_UQ)
+uqMaxLive = input.int(2, "Open Unicorns", minval = 1, maxval = 30, group = G_UQ)
+uqN       = input.int(10, "Unicorns to show, open and ended", minval = 1, maxval = 100, group = G_UQ)
+uqStop    = input.string(UQ_FC, "The boxes stop walking when", options = [UQ_FC, UQ_FT], group = G_UQ, tooltip = "Choose when the boxes stop extending.")
+
+G_UQA = "Box 2: the fair value gap over the breaker (walks with price until the Unicorn ends)"
+uqBxOn = input.bool(true, "Show", group = G_UQA)
+uqBxU  = input.color(color.yellow, "Color - bullish", inline = "c", group = G_UQA)
+uqBxD  = input.color(color.yellow, "bearish", inline = "c", group = G_UQA)
+uqBxBO = input.int(100, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_UQA)
+uqBxW  = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_UQA)
+uqBxS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_UQA)
+uqBxF  = input.bool(true, "Background fill", inline = "f", group = G_UQA)
+uqBxFO = input.int(30, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_UQA)
+uqMdOn = input.bool(true, "Middle line (50%)", inline = "m", group = G_UQA)
+uqMdC  = input.color(color.yellow, "", inline = "m", group = G_UQA)
+uqMdO  = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, inline = "m2", group = G_UQA)
+uqMdW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "m2", group = G_UQA)
+uqMdS  = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = G_UQA)
+uqBxTU = input.string("2", "Text - bullish", inline = "x", group = G_UQA)
+uqBxTD = input.string("2", "bearish", inline = "x", group = G_UQA)
+uqBxTC = input.color(color.yellow, "Text color", inline = "t", group = G_UQA)
+uqBxTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQA)
+uqBxB  = input.bool(false, "Bold", inline = "g", group = G_UQA)
+uqBxI  = input.bool(false, "Italic", inline = "g", group = G_UQA)
+uqBxV  = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "a", group = G_UQA)
+uqBxH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_UQA)
+
+G_UQB = "Box 1: the breaker block (walks with price until the Unicorn ends)"
+uqBbOn = input.bool(true, "Show", group = G_UQB)
+uqBbU  = input.color(color.gray, "Color - bullish", inline = "c", group = G_UQB)
+uqBbD  = input.color(color.gray, "bearish", inline = "c", group = G_UQB)
+uqBbBO = input.int(70, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_UQB)
+uqBbW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_UQB)
+uqBbS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_UQB)
+uqBbF  = input.bool(true, "Background fill", inline = "f", group = G_UQB)
+uqBbFO = input.int(18, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_UQB)
+uqBmOn = input.bool(false, "Middle line (50%)", inline = "m", group = G_UQB)
+uqBmC  = input.color(color.silver, "", inline = "m", group = G_UQB)
+uqBmO  = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, inline = "m2", group = G_UQB)
+uqBmW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "m2", group = G_UQB)
+uqBmS  = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = G_UQB)
+uqBbTU = input.string("1", "Text - bullish", inline = "x", group = G_UQB)
+uqBbTD = input.string("1", "bearish", inline = "x", group = G_UQB)
+uqBbTC = input.color(color.white, "Text color", inline = "t", group = G_UQB)
+uqBbTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQB)
+uqBbB  = input.bool(false, "Bold", inline = "g", group = G_UQB)
+uqBbI  = input.bool(false, "Italic", inline = "g", group = G_UQB)
+uqBbV  = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "a", group = G_UQB)
+uqBbH  = input.string("Center", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_UQB)
+
+G_UQC = "Unicorn return text (first later candle that trades back into the overlap of 1 and 2)"
+uqTxOn = input.bool(true, "Show", group = G_UQC)
+uqTxL  = input.string("UNICORN BUY", "Text - bullish", inline = "x", group = G_UQC)
+uqTxSh = input.string("UNICORN SELL", "bearish", inline = "x", group = G_UQC)
+uqTxU  = input.color(color.yellow, "Text color - bullish", inline = "c", group = G_UQC)
+uqTxD  = input.color(color.yellow, "bearish", inline = "c", group = G_UQC)
+uqTxS  = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQC)
+uqTxB  = input.bool(true, "Bold", inline = "t", group = G_UQC)
+uqTxI  = input.bool(false, "Italic", inline = "t", group = G_UQC)
+
+G_UQD = "Structure text (written on the four swing points of each Unicorn)"
+uqStOn = input.bool(true, "Show", group = G_UQD)
+uqStU1 = input.string("Low", "Text - bullish: 1st", inline = "u1", group = G_UQD)
+uqStU2 = input.string("High", "2nd", inline = "u1", group = G_UQD)
+uqStU3 = input.string("Lower low", "Text - bullish: 3rd", inline = "u2", group = G_UQD)
+uqStU4 = input.string("Higher high", "4th", inline = "u2", group = G_UQD)
+uqStD1 = input.string("High", "Text - bearish: 1st", inline = "d1", group = G_UQD)
+uqStD2 = input.string("Low", "2nd", inline = "d1", group = G_UQD)
+uqStD3 = input.string("Higher high", "Text - bearish: 3rd", inline = "d2", group = G_UQD)
+uqStD4 = input.string("Lower low", "4th", inline = "d2", group = G_UQD)
+uqStC  = input.color(color.white, "Text color", inline = "t", group = G_UQD)
+uqStS  = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_UQD)
+uqStB  = input.bool(false, "Bold", inline = "g", group = G_UQD)
+uqStI  = input.bool(false, "Italic", inline = "g", group = G_UQD)
+
+uq_ls(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+uq_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+uq_ha(string h) => h == "Left" ? text.align_left : h == "Right" ? text.align_right : text.align_center
+uq_va(string v) => v == "Top" ? text.align_top : v == "Bottom" ? text.align_bottom : text.align_center
+
+type UqPend
+    bool  bull
+    float bt
+    float bb
+    int   bTime
+    int   born
+    int   legBar
+    int   t1
+    float p1
+    int   t2
+    float p2
+    int   t3
+    float p3
+    int   t4
+    float p4
+
+type UqSet
+    box   b1
+    line  m1
+    box   b2
+    line  m2
+    float zt
+    float zb
+    bool  bull
+    bool  used
+    bool  live
+    bool  walk
+    int   born
+
+uq_bx(bool isGap, float t, float b, bool bull, int tLeft) =>
+    box  bx = na
+    line md = na
+    if isGap ? uqBxOn : uqBbOn
+        color  c  = isGap ? (bull ? uqBxU : uqBxD) : (bull ? uqBbU : uqBbD)
+        int    bo = isGap ? uqBxBO : uqBbBO
+        int    w  = isGap ? uqBxW : uqBbW
+        string s  = isGap ? uqBxS : uqBbS
+        bool   f  = isGap ? uqBxF : uqBbF
+        int    fo = isGap ? uqBxFO : uqBbFO
+        string tx = isGap ? (bull ? uqBxTU : uqBxTD) : (bull ? uqBbTU : uqBbTD)
+        color  tc = isGap ? uqBxTC : uqBbTC
+        int    ts = isGap ? uqBxTS : uqBbTS
+        bool   bd = isGap ? uqBxB : uqBbB
+        bool   it = isGap ? uqBxI : uqBbI
+        string va = isGap ? uqBxV : uqBbV
+        string ha = isGap ? uqBxH : uqBbH
+        bx := box.new(tLeft, t, time, b, xloc = xloc.bar_time, border_color = color.new(c, 100 - bo), border_width = w, border_style = uq_ls(s), bgcolor = f ? color.new(c, 100 - fo) : color(na), text = tx, text_color = tc, text_size = ts, text_formatting = uq_fmt(bd, it), text_halign = uq_ha(ha), text_valign = uq_va(va))
+        if isGap ? uqMdOn : uqBmOn
+            color  mc = isGap ? uqMdC : uqBmC
+            int    mo = isGap ? uqMdO : uqBmO
+            int    mw = isGap ? uqMdW : uqBmW
+            string ms = isGap ? uqMdS : uqBmS
+            float  my = (t + b) / 2.0
+            md := line.new(tLeft, my, time, my, xloc = xloc.bar_time, color = color.new(mc, 100 - mo), width = mw, style = uq_ls(ms))
+    [bx, md]
+
+uq_walk(UqSet o) =>
+    box.set_right(o.b1, time)
+    line.set_x2(o.m1, time)
+    box.set_right(o.b2, time)
+    line.set_x2(o.m2, time)
+
+uq_end(UqSet o) =>
+    uq_walk(o)
+    o.live := false
+    o.walk := false
+
+var array<UqPend> uqPend = array.new<UqPend>()
+var array<UqSet>  uqUni  = array.new<UqSet>()
+var array<label>  uqStL  = array.new<label>()
+var array<label>  uqTags = array.new<label>()
+
+uq_lbl(int tm, float y, string txt, bool above) =>
+    if uqStOn and txt != ""
+        uqStL.push(label.new(tm, y, txt, xloc = xloc.bar_time, style = above ? label.style_label_down : label.style_label_up, color = color(na), textcolor = uqStC, size = uqStS, text_formatting = uq_fmt(uqStB, uqStI)))
+        while uqStL.size() > uqN * 4
+            label.delete(uqStL.shift())
+
+uq_form(UqPend p, float gt, float gb, int gTime) =>
+    [b1, m1] = uq_bx(false, p.bt, p.bb, p.bull, p.bTime)
+    [b2, m2] = uq_bx(true, gt, gb, p.bull, gTime)
+    uq_lbl(p.t1, p.p1, p.bull ? uqStU1 : uqStD1, not p.bull)
+    uq_lbl(p.t2, p.p2, p.bull ? uqStU2 : uqStD2, p.bull)
+    uq_lbl(p.t3, p.p3, p.bull ? uqStU3 : uqStD3, not p.bull)
+    uq_lbl(p.t4, p.p4, p.bull ? uqStU4 : uqStD4, p.bull)
+    uqUni.push(UqSet.new(b1, m1, b2, m2, math.min(gt, p.bt), math.max(gb, p.bb), p.bull, false, true, true, bar_index))
+    int liveN = 0
+    for q in uqUni
+        if q.live
+            liveN += 1
+    if liveN > uqMaxLive
+        bool cut = false
+        for q in uqUni
+            if not cut and q.live
+                uq_end(q)
+                cut := true
+    while uqUni.size() > uqN
+        UqSet old = uqUni.shift()
+        box.delete(old.b1)
+        line.delete(old.m1)
+        box.delete(old.b2)
+        line.delete(old.m2)
+
+max_bars_back(open, 700)
+max_bars_back(high, 700)
+max_bars_back(low, 700)
+max_bars_back(close, 700)
+max_bars_back(time, 700)
+
+float uqPh = ta.pivothigh(high, uqPiv, uqPiv)
+float uqPl = ta.pivotlow(low, uqPiv, uqPiv)
+var array<float> uqPhP = array.new<float>()
+var array<int>   uqPhB = array.new<int>()
+var array<float> uqPlP = array.new<float>()
+var array<int>   uqPlB = array.new<int>()
+var float uqShP = na
+var int   uqShB = na
+var bool  uqShX = true
+var float uqSlP = na
+var int   uqSlB = na
+var bool  uqSlX = true
+if not na(uqPh)
+    uqPhP.push(uqPh)
+    uqPhB.push(bar_index - uqPiv)
+    if uqPhP.size() > 50
+        uqPhP.shift()
+        uqPhB.shift()
+    uqShP := uqPh
+    uqShB := bar_index - uqPiv
+    uqShX := false
+if not na(uqPl)
+    uqPlP.push(uqPl)
+    uqPlB.push(bar_index - uqPiv)
+    if uqPlP.size() > 50
+        uqPlP.shift()
+        uqPlB.shift()
+    uqSlP := uqPl
+    uqSlB := bar_index - uqPiv
+    uqSlX := false
+bool uqMssUp = not uqShX and not na(uqShP) and close > uqShP
+bool uqMssDn = not uqSlX and not na(uqSlP) and close < uqSlP
+int  uqBrkHb = uqShB
+int  uqBrkLb = uqSlB
+if uqMssUp
+    uqShX := true
+if uqMssDn
+    uqSlX := true
+
+bool uqBullGap = low > high[2] and (low - high[2]) >= uqGapMin and bar_index > 2
+bool uqBearGap = high < low[2] and (low[2] - high) >= uqGapMin and bar_index > 2
+uq_viTop(bool bull) =>
+    float t = bull ? low : low[2]
+    if uqVI
+        if bull
+            if close[1] < open
+                t := open
+        else
+            if close[2] > open[1]
+                t := close[2]
+    t
+uq_viBot(bool bull) =>
+    float b = bull ? high[2] : high
+    if uqVI
+        if bull
+            if close[2] < open[1]
+                b := close[2]
+        else
+            if close[1] > open
+                b := open
+    b
+float uqBgT = uq_viTop(true)
+float uqBgB = uq_viBot(true)
+float uqSgT = uq_viTop(false)
+float uqSgB = uq_viBot(false)
+var array<float> uqBgTop = array.new<float>()
+var array<float> uqBgBot = array.new<float>()
+var array<int>   uqBgBar = array.new<int>()
+var array<int>   uqBgTime = array.new<int>()
+var array<float> uqSgTop = array.new<float>()
+var array<float> uqSgBot = array.new<float>()
+var array<int>   uqSgBar = array.new<int>()
+var array<int>   uqSgTime = array.new<int>()
+if uqOn and uqBullGap
+    uqBgTop.push(uqBgT)
+    uqBgBot.push(uqBgB)
+    uqBgBar.push(bar_index)
+    uqBgTime.push(time[2])
+    if uqBgTop.size() > uqMaxGap
+        uqBgTop.shift()
+        uqBgBot.shift()
+        uqBgBar.shift()
+        uqBgTime.shift()
+if uqOn and uqBearGap
+    uqSgTop.push(uqSgT)
+    uqSgBot.push(uqSgB)
+    uqSgBar.push(bar_index)
+    uqSgTime.push(time[2])
+    if uqSgTop.size() > uqMaxGap
+        uqSgTop.shift()
+        uqSgBot.shift()
+        uqSgBar.shift()
+        uqSgTime.shift()
+if uqBgBot.size() > 0
+    for i = uqBgBot.size() - 1 to 0
+        if low <= uqBgBot.get(i)
+            uqBgTop.remove(i)
+            uqBgBot.remove(i)
+            uqBgBar.remove(i)
+            uqBgTime.remove(i)
+if uqSgTop.size() > 0
+    for i = uqSgTop.size() - 1 to 0
+        if high >= uqSgTop.get(i)
+            uqSgTop.remove(i)
+            uqSgBot.remove(i)
+            uqSgBar.remove(i)
+            uqSgTime.remove(i)
+
+bool uqNewBull = false
+bool uqNewBear = false
+bool uqHitBull = false
+bool uqHitBear = false
+
+if uqOn and uqMssUp and not na(uqBrkHb)
+    float uqL1 = na
+    int   uqL1b = na
+    if uqPlP.size() > 0
+        for i = uqPlP.size() - 1 to 0
+            if na(uqL1) and uqPlB.get(i) < uqBrkHb
+                uqL1 := uqPlP.get(i)
+                uqL1b := uqPlB.get(i)
+    int   uqLegN = math.max(1, math.min(nz(bar_index - uqBrkHb, 1), 500))
+    float uqLegLo = low
+    int   uqLegOff = 0
+    for i = 0 to uqLegN
+        if low[i] < uqLegLo
+            uqLegLo := low[i]
+            uqLegOff := i
+    if not na(uqL1) and uqLegLo < uqL1 and bar_index - uqL1b <= 600
+        int   uqKf = bar_index - math.min(uqBrkHb + uqPiv, bar_index)
+        int   uqKt = bar_index - uqL1b
+        int   uqBo = -1
+        float uqBh = na
+        if uqKt >= uqKf
+            for k = uqKf to uqKt
+                if close[k] > open[k] and (na(uqBh) or high[k] > uqBh)
+                    uqBh := high[k]
+                    uqBo := k
+        if uqBo >= 0
+            UqPend p = UqPend.new(true, high[uqBo], low[uqBo], time[uqBo], bar_index, bar_index - uqLegOff, time[bar_index - uqL1b], uqL1, time[bar_index - uqBrkHb], uqShP, time[uqLegOff], uqLegLo, time, high)
+            bool uqDone = false
+            if uqBgTop.size() > 0
+                for i = uqBgTop.size() - 1 to 0
+                    float gt = uqBgTop.get(i)
+                    float gb = uqBgBot.get(i)
+                    if not uqDone and uqBgBar.get(i) - 2 >= p.legBar and gb <= p.bt and gt >= p.bb
+                        uq_form(p, gt, gb, uqBgTime.get(i))
+                        uqNewBull := true
+                        uqDone := true
+            if not uqDone
+                uqPend.push(p)
+
+if uqOn and uqMssDn and not na(uqBrkLb)
+    float uqH1 = na
+    int   uqH1b = na
+    if uqPhP.size() > 0
+        for i = uqPhP.size() - 1 to 0
+            if na(uqH1) and uqPhB.get(i) < uqBrkLb
+                uqH1 := uqPhP.get(i)
+                uqH1b := uqPhB.get(i)
+    int   uqLegN = math.max(1, math.min(nz(bar_index - uqBrkLb, 1), 500))
+    float uqLegHi = high
+    int   uqLegOff = 0
+    for i = 0 to uqLegN
+        if high[i] > uqLegHi
+            uqLegHi := high[i]
+            uqLegOff := i
+    if not na(uqH1) and uqLegHi > uqH1 and bar_index - uqH1b <= 600
+        int   uqKf = bar_index - math.min(uqBrkLb + uqPiv, bar_index)
+        int   uqKt = bar_index - uqH1b
+        int   uqBo = -1
+        float uqBl = na
+        if uqKt >= uqKf
+            for k = uqKf to uqKt
+                if close[k] < open[k] and (na(uqBl) or low[k] < uqBl)
+                    uqBl := low[k]
+                    uqBo := k
+        if uqBo >= 0
+            UqPend p = UqPend.new(false, high[uqBo], low[uqBo], time[uqBo], bar_index, bar_index - uqLegOff, time[bar_index - uqH1b], uqH1, time[bar_index - uqBrkLb], uqSlP, time[uqLegOff], uqLegHi, time, low)
+            bool uqDone = false
+            if uqSgTop.size() > 0
+                for i = uqSgTop.size() - 1 to 0
+                    float gt = uqSgTop.get(i)
+                    float gb = uqSgBot.get(i)
+                    if not uqDone and uqSgBar.get(i) - 2 >= p.legBar and gb <= p.bt and gt >= p.bb
+                        uq_form(p, gt, gb, uqSgTime.get(i))
+                        uqNewBear := true
+                        uqDone := true
+            if not uqDone
+                uqPend.push(p)
+
+if uqPend.size() > 0
+    for i = uqPend.size() - 1 to 0
+        UqPend p = uqPend.get(i)
+        bool uqGone = bar_index - p.born > uqLate or (p.bull ? close < p.bb : close > p.bt)
+        if not uqGone and bar_index > p.born
+            if p.bull and uqBullGap and uqBgB <= p.bt and uqBgT >= p.bb
+                uq_form(p, uqBgT, uqBgB, time[2])
+                uqNewBull := true
+                uqGone := true
+            if not p.bull and uqBearGap and uqSgB <= p.bt and uqSgT >= p.bb
+                uq_form(p, uqSgT, uqSgB, time[2])
+                uqNewBear := true
+                uqGone := true
+        if uqGone
+            uqPend.remove(i)
+
+if uqUni.size() > 0
+    for i = 0 to uqUni.size() - 1
+        UqSet u = uqUni.get(i)
+        if u.live
+            if u.bull ? close < u.zb : close > u.zt
+                uq_end(u)
+            else
+                if not u.used and bar_index > u.born and (u.bull ? low <= u.zt : high >= u.zb)
+                    u.used := true
+                    if u.bull
+                        uqHitBull := true
+                    else
+                        uqHitBear := true
+                    if uqTxOn
+                        uqTags.push(label.new(time, u.bull ? u.zb : u.zt, u.bull ? uqTxL : uqTxSh, xloc = xloc.bar_time, style = u.bull ? label.style_label_up : label.style_label_down, color = color(na), textcolor = u.bull ? uqTxU : uqTxD, size = uqTxS, text_formatting = uq_fmt(uqTxB, uqTxI)))
+                        while uqTags.size() > uqN
+                            label.delete(uqTags.shift())
+                    if uqStop == UQ_FT
+                        uq_walk(u)
+                        u.walk := false
+                if u.walk
+                    uq_walk(u)
+
+alertcondition(uqNewBull, title = "Unicorn formed (bullish)", message = "Bullish Unicorn: low, high, lower low, higher high - breaker overlapped by a fair value gap from the leg up on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(uqNewBear, title = "Unicorn formed (bearish)", message = "Bearish Unicorn: high, low, higher high, lower low - breaker overlapped by a fair value gap from the leg down on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(uqHitBull, title = "Unicorn return (bullish)", message = "Price traded back into a bullish Unicorn zone on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(uqHitBear, title = "Unicorn return (bearish)", message = "Price traded back into a bearish Unicorn zone on {{ticker}} ({{interval}}). Confluence only.")
+if uqNewBull or uqNewBear
+    alert("UNICORN FORMED | " + (uqNewBull ? "BULLISH" : "BEARISH") + " | " + syminfo.ticker + " " + timeframe.period + " | breaker overlapped by a fair value gap | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", "America/New_York") + " ET | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+if uqHitBull or uqHitBear
+    alert("UNICORN RETURN | " + (uqHitBull ? "BULLISH" : "BEARISH") + " | " + syminfo.ticker + " " + timeframe.period + " | price traded back into the Unicorn zone at " + str.tostring(close, format.mintick) + " | " + str.format_time(time, "EEE yyyy-MM-dd HH:mm", "America/New_York") + " ET | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar_close)
+
+// ======================================================================
+// BREAKER TO BREAKER: entry on one breaker, target inside the other
+// ======================================================================
+G_BK = "Breaker to breaker: entry on one breaker, target is the other"
+bkOn    = input.bool(true, "Run the breaker to breaker block", group = G_BK)
+bkShort = input.bool(true, "Shorts", inline = "d", group = G_BK)
+bkLong  = input.bool(true, "Longs", inline = "d", group = G_BK)
+bkN     = input.int(2, "Setups to show", minval = 1, maxval = 20, group = G_BK)
+bkRet   = input.int(1, "The return counts from this many candles after the break", minval = 1, maxval = 50, group = G_BK)
+bkTick  = input.int(0, "Stop: ticks past the breaker's high / low", minval = 0, maxval = 200, group = G_BK, tooltip = "0 = the line sits exactly on the breaker's high (low for a long).")
+bkHtfRq = input.bool(true, "Only show a setup when its high / low reached a fair value gap ticked below", group = G_BK, tooltip = "ON = required. OFF = every breaker to breaker setup shows, and the higher timeframe text is written only where a gap was reached.")
+bkFD  = input.bool(true, "Daily FVG", inline = "q", group = G_BK, tooltip = "Tick the timeframes that count. A setup that reached a gap on any ticked timeframe is marked A+.")
+bkF6  = input.bool(true, "6H FVG", inline = "q", group = G_BK)
+bkF4  = input.bool(true, "4H FVG", inline = "q", group = G_BK)
+bkF1  = input.bool(true, "1H FVG", inline = "q", group = G_BK)
+bkF15 = input.bool(true, "15m FVG", inline = "q", group = G_BK)
+bkTAp = input.string("A+", "Text - setup that reached a ticked gap", group = G_BK)
+BK_MB = "Middle of the candle's body"
+BK_MR = "Middle of the whole candle"
+bkMt    = input.string(BK_MB, "Mean threshold (the target inside the breaker)", options = [BK_MB, BK_MR], group = G_BK, tooltip = "The target is the middle of the opposite breaker, measured on the candle's body or on the whole candle.")
+
+G_BKA = "Entry breaker box"
+bkAOn = input.bool(true, "Show", group = G_BKA)
+bkAC  = input.color(#8B1A1A, "Color - short", inline = "c", group = G_BKA)
+bkAC2 = input.color(#3F48CC, "long", inline = "c", group = G_BKA)
+bkABO = input.int(100, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_BKA)
+bkAW  = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_BKA)
+bkAS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_BKA)
+bkAF  = input.bool(true, "Background fill", inline = "f", group = G_BKA)
+bkAFO = input.int(15, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_BKA)
+bkAM  = input.bool(true, "Middle line (mean threshold)", inline = "m", group = G_BKA)
+bkAMC = input.color(color.silver, "", inline = "m", group = G_BKA)
+bkAMO = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, inline = "n", group = G_BKA)
+bkAMW = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "n", group = G_BKA)
+bkAMS = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = G_BKA)
+
+G_BKB = "Target breaker box"
+bkBOn = input.bool(true, "Show", group = G_BKB)
+bkBC  = input.color(#3F48CC, "Color - short", inline = "c", group = G_BKB)
+bkBC2 = input.color(#8B1A1A, "long", inline = "c", group = G_BKB)
+bkBBO = input.int(100, "Border opacity %", minval = 0, maxval = 100, inline = "b", group = G_BKB)
+bkBW  = input.int(2, "Thickness", minval = 1, maxval = 10, inline = "b", group = G_BKB)
+bkBS  = input.string("Solid", "Border style", options = ["Solid", "Dashed", "Dotted"], group = G_BKB)
+bkBF  = input.bool(true, "Background fill", inline = "f", group = G_BKB)
+bkBFO = input.int(15, "Fill opacity %", minval = 0, maxval = 100, inline = "f", group = G_BKB)
+bkBM  = input.bool(true, "Middle line (mean threshold)", inline = "m", group = G_BKB)
+bkBMC = input.color(color.silver, "", inline = "m", group = G_BKB)
+bkBMO = input.int(100, "Middle line opacity %", minval = 0, maxval = 100, inline = "n", group = G_BKB)
+bkBMW = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "n", group = G_BKB)
+bkBMS = input.string("Dotted", "Middle line style", options = ["Solid", "Dashed", "Dotted"], group = G_BKB)
+
+G_BKX = "Text of both boxes"
+bkXP = input.string("+Breaker", "Text - bullish breaker", inline = "x", group = G_BKX)
+bkXM = input.string("-Breaker", "bearish breaker", inline = "x", group = G_BKX)
+bkXC = input.color(color.white, "Text color", inline = "t", group = G_BKX)
+bkXS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_BKX)
+bkXB = input.bool(true, "Bold", inline = "g", group = G_BKX)
+bkXI = input.bool(false, "Italic", inline = "g", group = G_BKX)
+bkXV = input.string("Inside", "Vertical", options = ["Top", "Inside", "Bottom"], inline = "a", group = G_BKX)
+bkXH = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_BKX)
+
+G_BKE = "EQ line (the middle of the whole move)"
+bkEOn = input.bool(true, "Show", group = G_BKE)
+bkEC  = input.color(#F0883E, "Color", inline = "c", group = G_BKE)
+bkEO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = G_BKE)
+bkEW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = G_BKE)
+bkES  = input.string("Solid", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = G_BKE)
+bkEP  = input.bool(false, "Price label: write the price beside the text", group = G_BKE)
+bkET  = input.string("EQ", "Text", group = G_BKE)
+bkETC = input.color(#F0883E, "Text color", inline = "t", group = G_BKE)
+bkETS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_BKE)
+bkEB  = input.bool(false, "Bold", inline = "f", group = G_BKE)
+bkEI  = input.bool(false, "Italic", inline = "f", group = G_BKE)
+bkEV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = G_BKE)
+bkEH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_BKE)
+
+G_BKS = "Stop line"
+bkSOn = input.bool(true, "Show", group = G_BKS)
+bkSC  = input.color(color.red, "Color", inline = "c", group = G_BKS)
+bkSO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "c", group = G_BKS)
+bkSW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = G_BKS)
+bkSS  = input.string("Dashed", "Style", options = ["Solid", "Dashed", "Dotted"], inline = "s", group = G_BKS)
+bkSP  = input.bool(true, "Price label: write the price beside the text", group = G_BKS)
+bkST  = input.string("STOP", "Text", group = G_BKS)
+bkSTC = input.color(color.red, "Text color", inline = "t", group = G_BKS)
+bkSTS = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_BKS)
+bkSB  = input.bool(false, "Bold", inline = "f", group = G_BKS)
+bkSI  = input.bool(false, "Italic", inline = "f", group = G_BKS)
+bkSV  = input.string("Middle", "Vertical", options = ["Top", "Middle", "Bottom"], inline = "a", group = G_BKS)
+bkSH  = input.string("Right", "Horizontal", options = ["Left", "Center", "Right"], inline = "a", group = G_BKS)
+
+G_BKT = "Texts on the swing points, and the entry"
+bkTOn = input.bool(true, "Show the swing texts", inline = "o", group = G_BKT)
+bkNOn = input.bool(true, "Show the entry text", inline = "o", group = G_BKT)
+bkTSs = input.string("Sellside Purged", "Texts", inline = "x", group = G_BKT)
+bkTBs = input.string("Buyside Purged", "", inline = "x", group = G_BKT)
+bkTHp = input.string("HTF Premium Array", "Texts, only when a gap was reached", inline = "y", group = G_BKT)
+bkTHd = input.string("HTF Discount Array", "", inline = "y", group = G_BKT)
+bkTEn = input.string("BREAKER ENTRY", "Text - entry", group = G_BKT)
+bkTC  = input.color(#B2B5BE, "Text color", inline = "t", group = G_BKT)
+bkTEC = input.color(color.yellow, "entry", inline = "t", group = G_BKT)
+bkTS  = input.int(14, "Size", minval = 6, maxval = 60, inline = "t", group = G_BKT)
+bkTB  = input.bool(false, "Bold", inline = "g", group = G_BKT)
+bkTI  = input.bool(false, "Italic", inline = "g", group = G_BKT)
+
+G_BKP = "Purged lines (from the swing that was purged to the candle that made the new extreme)"
+bkPOn = input.bool(true, "Show", group = G_BKP)
+bkPC  = input.color(#8B1A1A, "Color - sellside", inline = "c", group = G_BKP)
+bkPC2 = input.color(#3F48CC, "buyside", inline = "c", group = G_BKP)
+bkPO  = input.int(100, "Opacity %", minval = 0, maxval = 100, inline = "s", group = G_BKP)
+bkPW  = input.int(1, "Thickness", minval = 1, maxval = 10, inline = "s", group = G_BKP)
+bkPS  = input.string("Solid", "Style", options = ["Solid", "Dashed", "Dotted"], group = G_BKP)
+
+type BkB
+    bool  ok
+    float top
+    float bot
+    int   t
+    float p1
+    int   t1
+    float ext
+    int   extT
+    float mt
+
+type BkS
+    bool  sh
+    float eTop
+    float eBot
+    float stop
+    float tgt
+    int   born
+    int   st       // 0 = waiting for the return, 1 = entered, 2 = finished
+    int   eqT
+    int   stT
+    box   bA
+    line  mA
+    box   bB
+    line  mB
+    line  eq
+    label eqL
+    line  sl
+    label slL
+    array<label> tx
+    line  p1
+    line  p2
+    string gr
+
+var array<float> bkHP = array.new<float>()
+var array<int>   bkHT = array.new<int>()
+var array<float> bkLP = array.new<float>()
+var array<int>   bkLT = array.new<int>()
+if not na(shA)
+    bkHP.push(shA)
+    bkHT.push(ptA)
+    if bkHP.size() > 60
+        bkHP.shift()
+        bkHT.shift()
+if not na(slA)
+    bkLP.push(slA)
+    bkLT.push(ptA)
+    if bkLP.size() > 60
+        bkLP.shift()
+        bkLT.shift()
+
+f_bkAdd(array<float> aT, array<float> aB, array<int> aK, float t, float b) =>
+    if not na(t)
+        aT.push(t)
+        aB.push(b)
+        aK.push(time)
+        if aT.size() > 60
+            aT.shift()
+            aB.shift()
+            aK.shift()
+f_bkOld(array<float> aT, array<float> aB, array<int> aK, bool prem) =>
+    if aT.size() > 0
+        for i = aT.size() - 1 to 0
+            if prem ? close[1] > aT.get(i) : close[1] < aB.get(i)
+                aT.remove(i)
+                aB.remove(i)
+                aK.remove(i)
+f_bkGaps() =>
+    var array<float> pT = array.new<float>()
+    var array<float> pB = array.new<float>()
+    var array<int>   pK = array.new<int>()
+    var array<float> dT = array.new<float>()
+    var array<float> dB = array.new<float>()
+    var array<int>   dK = array.new<int>()
+    bool pr = high[1] < low[3]
+    bool di = low[1] > high[3]
+    f_bkAdd(pT, pB, pK, pr ? (close[3] > open[2] ? close[3] : low[3]) : na, close[2] > open[1] ? open[1] : high[1])
+    f_bkAdd(dT, dB, dK, di ? (close[2] < open[1] ? open[1] : low[1]) : na, close[3] < open[2] ? close[3] : high[3])
+    f_bkOld(pT, pB, pK, true)
+    f_bkOld(dT, dB, dK, false)
+    [pT.copy(), pB.copy(), pK.copy(), dT.copy(), dB.copy(), dK.copy(), time]
+type BkG
+    bool on
+    string nm
+    array<float> pT
+    array<float> pB
+    array<int>   pK
+    array<float> dT
+    array<float> dB
+    array<int>   dK
+    float cx
+    float cn
+f_bkTf(simple string tf, bool on, string nm) =>
+    [pT, pB, pK, dT, dB, dK, gt] = request.security(syminfo.tickerid, tf, f_bkGaps(), lookahead = barmerge.lookahead_on)
+    var float cx = na
+    var float cn = na
+    bool nw = gt != nz(gt[1])
+    cx := nw ? close : math.max(nz(cx, close), close)
+    cn := nw ? close : math.min(nz(cn, close), close)
+    BkG.new(on and timeframe.in_seconds(tf) > timeframe.in_seconds(), nm, pT, pB, pK, dT, dB, dK, cx, cn)
+BkG bkGD  = f_bkTf("D", bkFD, "Daily FVG")
+BkG bkG6  = f_bkTf("360", bkF6, "6H FVG")
+BkG bkG4  = f_bkTf("240", bkF4, "4H FVG")
+BkG bkG1  = f_bkTf("60", bkF1, "1H FVG")
+BkG bkG15 = f_bkTf("15", bkF15, "15m FVG")
+f_bkIn(BkG g, bool hi, float p, int t) =>
+    bool r = false
+    array<float> aT = hi ? g.pT : g.dT
+    array<float> aB = hi ? g.pB : g.dB
+    array<int>   aK = hi ? g.pK : g.dK
+    if g.on and not na(aT)
+        if aT.size() > 0
+            for i = 0 to aT.size() - 1
+                if aK.get(i) <= t and (hi ? p >= aB.get(i) and g.cx <= aT.get(i) : p <= aT.get(i) and g.cn >= aB.get(i))
+                    r := true
+    r
+f_bkHtf(bool hi, float p, int t) =>
+    string s = ""
+    for g in array.from(bkGD, bkG6, bkG4, bkG1, bkG15)
+        if f_bkIn(g, hi, p, t)
+            s += (s == "" ? "" : ", ") + g.nm
+    s
+
+f_bkFind(bool bear, int tS) =>
+    BkB r = BkB.new(false, na, na, na, na, na, na, na, na)
+    array<float> aP = bear ? bkHP : bkLP
+    array<int>   aT = bear ? bkHT : bkLT
+    if aP.size() > 0
+        for i = aP.size() - 1 to 0
+            if na(r.p1) and aT.get(i) < tS
+                r.p1 := aP.get(i)
+                r.t1 := aT.get(i)
+    if not na(r.p1)
+        r.ext := bear ? high : low
+        r.extT := time
+        float best = na
+        int kS = na
+        int k = 0
+        while k <= 690 and k < bar_index and time[k] >= r.t1
+            if time[k] > tS and (bear ? high[k] > r.ext : low[k] < r.ext)
+                r.ext := bear ? high[k] : low[k]
+                r.extT := time[k]
+            if time[k] <= tS and na(kS)
+                kS := k
+            k += 1
+        bool reached = k <= 690 and k < bar_index
+        if reached and not na(kS)
+            for j = math.max(0, kS - aLen) to k - 1
+                if bear ? close[j] < open[j] and (na(best) or low[j] < best) : close[j] > open[j] and (na(best) or high[j] > best)
+                    best := bear ? low[j] : high[j]
+                    r.top := high[j]
+                    r.bot := low[j]
+                    r.t := time[j]
+                    r.mt := bkMt == BK_MB ? (open[j] + close[j]) / 2 : (high[j] + low[j]) / 2
+        r.ok := reached and not na(best) and (bear ? r.ext > r.p1 : r.ext < r.p1)
+    r
+
+f_bkBox(bool isA, bool sh, float t, float b, float m, int x) =>
+    box  bx = na
+    line md = na
+    if isA ? bkAOn : bkBOn
+        color c = isA ? (sh ? bkAC : bkAC2) : (sh ? bkBC : bkBC2)
+        bx := box.new(x, t, time, b, xloc = xloc.bar_time, border_color = color.new(c, 100 - (isA ? bkABO : bkBBO)), border_width = isA ? bkAW : bkBW, border_style = f_ls(isA ? bkAS : bkBS), bgcolor = (isA ? bkAF : bkBF) ? color.new(c, 100 - (isA ? bkAFO : bkBFO)) : color(na), text = isA == sh ? bkXM : bkXP, text_color = bkXC, text_size = bkXS, text_formatting = f_fmt(bkXB, bkXI), text_halign = uq_ha(bkXH), text_valign = uq_va(bkXV))
+        if isA ? bkAM : bkBM
+            md := line.new(x, m, time, m, xloc = xloc.bar_time, color = color.new(isA ? bkAMC : bkBMC, 100 - (isA ? bkAMO : bkBMO)), width = isA ? bkAMW : bkBMW, style = f_ls(isA ? bkAMS : bkBMS))
+    [bx, md]
+
+f_bkX(string h, int x1) => h == "Left" ? x1 : h == "Center" ? int((x1 + time) / 2) : time
+
+f_bkTxt(array<label> a, int x, float y, string t, bool above, color c) =>
+    if t != ""
+        a.push(label.new(x, y, t, xloc = xloc.bar_time, style = above ? label.style_label_down : label.style_label_up, color = color(na), textcolor = c, size = bkTS, text_formatting = f_fmt(bkTB, bkTI)))
+
+f_bkWalk(BkS s) =>
+    box.set_right(s.bA, time)
+    line.set_x2(s.mA, time)
+    box.set_right(s.bB, time)
+    line.set_x2(s.mB, time)
+    line.set_x2(s.eq, time)
+    line.set_x2(s.sl, time)
+    label.set_x(s.eqL, f_bkX(bkEH, s.eqT))
+    label.set_x(s.slL, f_bkX(bkSH, s.stT))
+
+f_bkDel(BkS s) =>
+    box.delete(s.bA)
+    line.delete(s.mA)
+    box.delete(s.bB)
+    line.delete(s.mB)
+    line.delete(s.eq)
+    label.delete(s.eqL)
+    line.delete(s.sl)
+    label.delete(s.slL)
+    line.delete(s.p1)
+    line.delete(s.p2)
+    for l in s.tx
+        label.delete(l)
+
+f_bkPurge(BkB q, bool sell) =>
+    line r = na
+    if bkPOn
+        r := line.new(q.t1, q.p1, q.extT, q.p1, xloc = xloc.bar_time, color = color.new(sell ? bkPC : bkPC2, 100 - bkPO), width = bkPW, style = f_ls(bkPS))
+    r
+
+var array<BkS> bkSet = array.new<BkS>()
+
+f_bkNew(bool sh, BkB e, BkB g, string htf) =>
+    string gr = htf != "" ? " " + bkTAp : ""
+    float eqP = (e.ext + g.ext) / 2
+    float stP = sh ? e.top + bkTick * syminfo.mintick : e.bot - bkTick * syminfo.mintick
+    [bA, mA] = f_bkBox(true, sh, e.top, e.bot, e.mt, e.t)
+    [bB, mB] = f_bkBox(false, sh, g.top, g.bot, g.mt, g.t)
+    line el = na
+    label eb = na
+    if bkEOn
+        el := line.new(g.extT, eqP, time, eqP, xloc = xloc.bar_time, color = color.new(bkEC, 100 - bkEO), width = bkEW, style = f_ls(bkES))
+        eb := label.new(f_bkX(bkEH, g.extT), eqP, bkET + (bkEP ? " " + str.tostring(eqP, format.mintick) : ""), xloc = xloc.bar_time, style = f_lsty(bkEV, bkEH), color = color(na), textcolor = bkETC, size = bkETS, text_formatting = f_fmt(bkEB, bkEI))
+    line sl = na
+    label sb = na
+    if bkSOn
+        sl := line.new(e.t, stP, time, stP, xloc = xloc.bar_time, color = color.new(bkSC, 100 - bkSO), width = bkSW, style = f_ls(bkSS))
+        sb := label.new(f_bkX(bkSH, e.t), stP, bkST + (bkSP ? " " + str.tostring(stP, format.mintick) : ""), xloc = xloc.bar_time, style = f_lsty(bkSV, bkSH), color = color(na), textcolor = bkSTC, size = bkSTS, text_formatting = f_fmt(bkSB, bkSI))
+    array<label> tx = array.new<label>()
+    if bkTOn
+        f_bkTxt(tx, g.t1, g.p1, sh ? bkTSs : bkTBs, not sh, bkTC)
+        f_bkTxt(tx, e.t1, e.p1, sh ? bkTBs : bkTSs, sh, bkTC)
+        if htf != ""
+            f_bkTxt(tx, e.extT, e.ext, (sh ? bkTHp : bkTHd) + "\n" + htf + gr, sh, bkTC)
+    bkSet.push(BkS.new(sh, e.top, e.bot, stP, g.mt, bar_index, 0, g.extT, e.t, bA, mA, bB, mB, el, eb, sl, sb, tx, f_bkPurge(g, sh), f_bkPurge(e, not sh), gr))
+    while bkSet.size() > bkN
+        f_bkDel(bkSet.shift())
+
+var array<BkB> bkBull = array.new<BkB>()
+var array<BkB> bkBear = array.new<BkB>()
+if bkBull.size() > 0
+    for i = bkBull.size() - 1 to 0
+        if close < bkBull.get(i).bot
+            bkBull.remove(i)
+if bkBear.size() > 0
+    for i = bkBear.size() - 1 to 0
+        if close > bkBear.get(i).top
+            bkBear.remove(i)
+
+f_bkMatch(bool sh, BkB e) =>
+    BkB hit = na
+    array<BkB> a = sh ? bkBull : bkBear
+    if a.size() > 0
+        for i = a.size() - 1 to 0
+            BkB g = a.get(i)
+            if na(hit) and g.t1 < e.t1 and g.extT < e.t1
+                float eqP = (e.ext + g.ext) / 2
+                bool side = sh ? e.bot >= eqP and g.top <= eqP and low > g.top : e.top <= eqP and g.bot >= eqP and high < g.bot
+                if side
+                    bool clean = true
+                    int k = 0
+                    while clean and k <= 690 and k < bar_index and time[k] >= g.extT
+                        if high[k] > math.max(e.ext, g.ext) or low[k] < math.min(e.ext, g.ext)
+                            clean := false
+                        k += 1
+                    if clean and k <= 690
+                        hit := g
+    hit
+
+bool bkNewS = false
+bool bkNewL = false
+bool bkEntS = false
+bool bkEntL = false
+float bkAStop = na
+float bkATgt = na
+string bkAGr = ""
+bool bkRun = bkOn and timeframe.in_seconds(tfA) >= timeframe.in_seconds()
+
+if bkRun and aEL > 0 and not na(aTL)
+    BkB e = f_bkFind(true, aTL)
+    if e.ok
+        if bkShort
+            BkB g = f_bkMatch(true, e)
+            string h = f_bkHtf(true, e.ext, e.extT)
+            if not na(g) and (h != "" or not bkHtfRq)
+                f_bkNew(true, e, g, h)
+                bkNewS := true
+        bkBear.push(e)
+        if bkBear.size() > 20
+            bkBear.shift()
+if bkRun and aEH > 0 and not na(aTH)
+    BkB e = f_bkFind(false, aTH)
+    if e.ok
+        if bkLong
+            BkB g = f_bkMatch(false, e)
+            string h = f_bkHtf(false, e.ext, e.extT)
+            if not na(g) and (h != "" or not bkHtfRq)
+                f_bkNew(false, e, g, h)
+                bkNewL := true
+        bkBull.push(e)
+        if bkBull.size() > 20
+            bkBull.shift()
+
+for s in bkSet
+    if s.st < 2
+        f_bkWalk(s)
+        if bar_index > s.born
+            bool stopped = s.sh ? high > s.stop : low < s.stop
+            bool reached = s.sh ? low <= s.tgt : high >= s.tgt
+            bool back    = bar_index - s.born >= bkRet and (s.sh ? high >= s.eBot : low <= s.eTop)
+            if s.st == 0 and back and not reached
+                s.st := 1
+                if s.sh
+                    bkEntS := true
+                else
+                    bkEntL := true
+                bkAStop := s.stop
+                bkATgt := s.tgt
+                bkAGr := s.gr
+                if bkNOn
+                    f_bkTxt(s.tx, time, s.sh ? math.max(high, s.eTop) : math.min(low, s.eBot), bkTEn + s.gr, s.sh, bkTEC)
+            if stopped or reached
+                s.st := 2
+
+alertcondition(bkNewS, title = "Breaker to breaker SHORT formed", message = "-Breaker above EQ with a +Breaker below it on {{ticker}} ({{interval}}). Waiting for the return. Confluence only.")
+alertcondition(bkNewL, title = "Breaker to breaker LONG formed", message = "+Breaker below EQ with a -Breaker above it on {{ticker}} ({{interval}}). Waiting for the return. Confluence only.")
+alertcondition(bkEntS, title = "Breaker to breaker SHORT return", message = "Price is back in the -Breaker on {{ticker}} ({{interval}}). Confluence only.")
+alertcondition(bkEntL, title = "Breaker to breaker LONG return", message = "Price is back in the +Breaker on {{ticker}} ({{interval}}). Confluence only.")
+if bkEntS or bkEntL
+    alert("BREAKER TO BREAKER | " + (bkEntS ? "SHORT" : "LONG") + bkAGr + " | " + syminfo.ticker + " " + timeframe.period + " | price is back in the breaker | stop " + str.tostring(bkAStop, format.mintick) + " | target (mean threshold of the other breaker) " + str.tostring(bkATgt, format.mintick) + " | Confluence only - not a bias and not a trade signal.", alert.freq_once_per_bar)
