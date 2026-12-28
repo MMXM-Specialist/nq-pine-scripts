@@ -27,7 +27,7 @@ Marks the first fair value gap that forms in each of four New York time windows:
 Breaks of structure, valid pullbacks and protective levels, liquidity sweeps with volume, inverse fair value gaps, the Unicorn pattern, and a breaker to breaker setup, in one indicator.
 
 ### Time-Based Range - 3 Entry Models + SD
-Marks the high and low of three one-hour windows (1:12-2:12 AM, 8:12-9:12 AM and 6:12-7:12 PM New York), then one measurement from the range at a time, and three entry models. Made for a 5-minute chart.
+Marks the high and low of three one-hour windows (1:12-2:12 AM, 8:12-9:12 AM and 6:12-7:12 PM New York), then one measurement from the range at a time, three entry models, and the CISD3candles pattern. Made for a 5-minute chart.
 
 ### ICT SMT Divergence (NQ vs ES)
 Marks where only one of NQ and ES takes the previous high or low, by swings and by 90-minute and 22.5-minute cycles. Use it on a chart of 5 minutes or lower.

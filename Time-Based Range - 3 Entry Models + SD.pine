@@ -6,6 +6,8 @@
 //      London 1:12-2:12 AM, New York 8:12-9:12 AM, Asia 6:12-7:12 PM
 //  then one measurement from the range (1-2-3 SD, 0.5 step SD, or the
 //  algorithmic level) and three entry models after one side of the range is taken.
+//  CISD3candles: marks the last three candles in a row outside the range, and when
+//  price trades back through them.
 //
 //  CREDIT: thank you to Rauf. The time-based ranges and the three entry models
 //  come from his strategy.
@@ -235,6 +237,30 @@ alItal  = input.bool(false, "", inline = "a5", group = G_AL)
 alTxV   = input.string("Middle", "Text   vertical / horizontal", options = ["Top", "Middle", "Bottom"], inline = "a6", group = G_AL)
 alTxH   = input.string("Right", "", options = ["Left", "Center", "Right"], inline = "a6", group = G_AL)
 alOff   = input.int(25, "Text   offset (bars right of the current candle)", minval = 0, maxval = 200, group = G_AL, tooltip = "Keeps this text clear of the SD and zone text. The LINES still stop on the current candle.")
+
+// ======================= 9 - CISD3CANDLES ===========================
+// Three candles in a row outside the range, then price trades back through.
+G_C3    = "9 - CISD3candles (three candles in a buy / sell zone)"
+c3On    = input.bool(true, "Mark CISD3candles", group = G_C3, tooltip = "Buy zone = anything under the latest finished range of the trading day (6 PM to 6 PM New York). Sell zone = anything above it. No finished range yet that day = no marks. The SDs and what is showing in group 2 make no difference.")
+c3Buy   = input.bool(true, "Buy zone / sell zone", inline = "c0", group = G_C3)
+c3Sell  = input.bool(true, "", inline = "c0", group = G_C3)
+c3Max   = input.int(3, "Max marks to show, each side", minval = 1, maxval = 50, group = G_C3)
+c3Stop  = input.bool(true, "Line stops on the candle that trades through it", group = G_C3, tooltip = "On = the line ends there. Off = the line keeps walking with price.")
+c3C     = input.color(color.white, "Line   colour / opacity % (0 = solid)", inline = "c1", group = G_C3)
+c3Op    = input.int(0, "", minval = 0, maxval = 100, inline = "c1", group = G_C3)
+c3W     = input.int(1, "Line   width / style", minval = 1, maxval = 4, inline = "c2", group = G_C3)
+c3Sty   = input.string("Dashed", "", options = ["Solid", "Dashed", "Dotted"], inline = "c2", group = G_C3)
+c3TxOn  = input.bool(true, "Text   on / write the price", inline = "c3", group = G_C3)
+c3TxPx  = input.bool(false, "", inline = "c3", group = G_C3)
+c3TxP   = input.string("PCISD3candles", "Text   before price trades through", group = G_C3)
+c3TxT   = input.string("CISD3candles", "Text   after price trades through", group = G_C3)
+c3TxC   = input.color(color.new(#b2b5be, 0), "Text   colour / size", inline = "c4", group = G_C3)
+c3TxSz  = input.int(14, "", minval = 6, maxval = 40, inline = "c4", group = G_C3)
+c3Bold  = input.bool(false, "Text   bold / italic", inline = "c5", group = G_C3)
+c3Ital  = input.bool(false, "", inline = "c5", group = G_C3)
+c3TxV   = input.string("Middle", "Text   vertical / horizontal", options = ["Top", "Middle", "Bottom"], inline = "c6", group = G_C3)
+c3TxH   = input.string("Right", "", options = ["Left", "Center", "Right"], inline = "c6", group = G_C3)
+c3Off   = input.int(1, "Text   offset (bars right of the line's end)", minval = 0, maxval = 200, group = G_C3)
 
 // ============================== HELPERS ======================================
 f_sty(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
@@ -785,6 +811,141 @@ if alOn and msg2 != ""
     alert(msg2, alert.freq_once_per_bar_close)
 if alOn and msg3 != ""
     alert(msg3, alert.freq_once_per_bar_close)
+
+// ======================= CISD3CANDLES ===============================
+// Buy: the last three down candles, in a row, the first one opening under the range low.
+// Sell: the last three up candles, in a row, the first one opening above the range high.
+// One more candle the same way before price trades through and the P comes off; if that
+// candle makes three in a row again, the P moves to the newest three.
+// Line: the open of the first of the three. Trades through = a wick past it is enough.
+type C3
+    line  ln
+    label lb
+    float px
+    int   x1
+    int   dir            // +1 buy, -1 sell
+    int   src            // which session's range it belongs to: 0, 1, 2
+    int   num            // which window of that session
+    bool  hit = false
+
+f_c3Txt(C3 p) =>
+    not c3TxOn ? "" : (p.hit ? c3TxT : c3TxP) + (c3TxPx ? "  " + str.tostring(p.px, format.mintick) : "")
+
+f_c3New(array<C3> a, int dir, int src, int num) =>
+    float px  = open[2]
+    string st = c3TxV == "Top" ? label.style_label_down : c3TxV == "Bottom" ? label.style_label_up : label.style_label_left
+    C3 p = C3.new(px = px, x1 = bar_index - 2, dir = dir, src = src, num = num)
+    p.ln := line.new(p.x1, px, bar_index, px, xloc = xloc.bar_index, color = color.new(c3C, c3Op), width = c3W, style = f_sty(c3Sty))
+    p.lb := label.new(bar_index + c3Off, px, f_c3Txt(p), xloc = xloc.bar_index, style = st, color = color(na), textcolor = color.new(c3TxC, 0), size = c3TxSz, text_formatting = (c3Bold ? text.format_bold : text.format_none) + (c3Ital ? text.format_italic : text.format_none))
+    array.push(a, p)
+    if array.size(a) > c3Max
+        C3 old = array.shift(a)
+        line.delete(old.ln)
+        label.delete(old.lb)
+    array.size(a)
+
+// walk with price, and turn P into the real one on the candle that trades through
+f_c3Walk(array<C3> a) =>
+    for p in a
+        if not p.hit or not c3Stop
+            line.set_x2(p.ln, bar_index)
+            label.set_x(p.lb, c3TxH == "Left" ? p.x1 : c3TxH == "Center" ? math.round((p.x1 + bar_index) / 2) : bar_index + c3Off)
+        if not p.hit and (p.dir == 1 ? high > p.px : low < p.px)
+            p.hit := true
+            label.set_text(p.lb, f_c3Txt(p))
+    array.size(a)
+
+// takes off a P that has not traded
+f_c3Drop(array<C3> a) =>
+    int i = array.size(a) - 1
+    while i >= 0
+        C3 p = array.get(a, i)
+        if not p.hit
+            line.delete(p.ln)
+            label.delete(p.lb)
+            array.remove(a, i)
+        i -= 1
+    array.size(a)
+
+// a mark stays only as long as its range is on the chart (MAX RANGES TO SHOW)
+f_c3Old(array<C3> a, array<int> cnt) =>
+    int i = array.size(a) - 1
+    while i >= 0
+        C3 p = array.get(a, i)
+        if array.get(cnt, p.src) - p.num >= maxR
+            line.delete(p.ln)
+            label.delete(p.lb)
+            array.remove(a, i)
+        i -= 1
+    array.size(a)
+
+// counts the windows of one session as they open
+f_c3Count(TBR t, int k, array<int> cnt, array<int> seen) =>
+    if not na(t.x1) and t.x1 != array.get(seen, k)
+        array.set(seen, k, t.x1)
+        array.set(cnt, k, array.get(cnt, k) + 1)
+    array.get(cnt, k)
+
+// the trading day a time belongs to; it turns over at 6 PM New York
+f_c3Day(int t) =>
+    int u = t + 6 * 60 * 60 * 1000
+    year(u, "America/New_York") * 10000 + month(u, "America/New_York") * 100 + dayofmonth(u, "America/New_York")
+
+var array<C3>  c3Dn   = array.new<C3>()
+var array<C3>  c3Up   = array.new<C3>()
+var array<int> c3Cnt  = array.from(0, 0, 0)
+var array<int> c3Seen = array.from(-1, -1, -1)
+var int c3End  = 0        // when the range in use finished, 0 = none yet today
+var int c3RunD = 0        // down candles in a row
+var int c3RunU = 0        // up candles in a row
+
+f_c3Count(t1, 0, c3Cnt, c3Seen)
+f_c3Count(t2, 1, c3Cnt, c3Seen)
+f_c3Count(t3, 2, c3Cnt, c3Seen)
+
+// the range in use: the latest one that finished in this trading day
+int c3Today = f_c3Day(time)
+int   c3Src = -1
+int   c3Fin = 0
+float c3Hi  = na
+float c3Lo  = na
+if t1.done and nz(t1.tEnd) > c3Fin and f_c3Day(nz(t1.tEnd)) == c3Today
+    c3Src := 0
+    c3Fin := t1.tEnd
+    c3Hi  := t1.hi
+    c3Lo  := t1.lo
+if t2.done and nz(t2.tEnd) > c3Fin and f_c3Day(nz(t2.tEnd)) == c3Today
+    c3Src := 1
+    c3Fin := t2.tEnd
+    c3Hi  := t2.hi
+    c3Lo  := t2.lo
+if t3.done and nz(t3.tEnd) > c3Fin and f_c3Day(nz(t3.tEnd)) == c3Today
+    c3Src := 2
+    c3Fin := t3.tEnd
+    c3Hi  := t3.hi
+    c3Lo  := t3.lo
+
+if c3On
+    f_c3Old(c3Dn, c3Cnt)
+    f_c3Old(c3Up, c3Cnt)
+    if c3Fin != c3End
+        f_c3Drop(c3Dn)
+        f_c3Drop(c3Up)
+        c3End := c3Fin
+    f_c3Walk(c3Dn)
+    f_c3Walk(c3Up)
+    if barstate.isconfirmed
+        c3RunD := close < open ? c3RunD + 1 : 0
+        c3RunU := close > open ? c3RunU + 1 : 0
+        if c3RunD > 0
+            f_c3Drop(c3Dn)
+        if c3RunU > 0
+            f_c3Drop(c3Up)
+        if c3Src >= 0
+            if c3Buy and c3RunD >= 3 and open[2] < c3Lo
+                f_c3New(c3Dn, 1, c3Src, array.get(c3Cnt, c3Src))
+            if c3Sell and c3RunU >= 3 and open[2] > c3Hi
+                f_c3New(c3Up, -1, c3Src, array.get(c3Cnt, c3Src))
 
 // ------------------- axis price labels ------------------
 plot(axisLbl and s1On and t1.done ? t1.hi  : na, "LDN high", f_op(rC, rOp), 1, plot.style_linebr, display = display.price_scale)

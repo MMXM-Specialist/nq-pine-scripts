@@ -9,6 +9,7 @@ For study only. It is not a trade signal and not financial advice.
 - The middle (50%) and the quarters (25% and 75%) of each range.
 - One measurement at a time out of the range: SD 1-2-3, SD 0.5 steps, or the algorithmic level.
 - Three entry models that wait for one side of the range to be taken first.
+- CISD3candles: three candles in a row outside the range, and when price trades back through them.
 
 Nothing is final until the window closes. After that the levels do not change.
 
@@ -47,6 +48,18 @@ All three wait for the high or low of the range to be taken.
 - **Model 3:** price closes past three candles in a row going the other way. It is the backup, and only shows if Models 1 and 2 did not.
 
 Do not want to see them? Untick **Model 1**, **Model 2** and **Model 3**.
+
+## CISD3candles (group 9)
+A three-candle pattern that only counts **outside** the range.
+- **Buy zone:** anything under the range. It looks for the last **three down candles** in a row.
+- **Sell zone:** anything above the range. It looks for the last **three up candles** in a row.
+- The line goes on the **open of the first** of the three.
+- **PCISD3candles** (P = potential): the pattern is set, but price has not traded through the line yet.
+- **CISD3candles:** price traded through the line. A wick is enough.
+- If another candle prints the same way first, the P comes off, or moves to the newest three.
+- It uses the latest range that finished that trading day (6 PM to 6 PM New York). Before a range has finished, it marks nothing.
+
+It was built on the **1-minute** chart. To hide it, untick **Mark CISD3candles**. To see more or fewer, change **Max marks to show, each side**.
 
 ## What to turn off for a cleaner chart
 | To hide | Untick |
