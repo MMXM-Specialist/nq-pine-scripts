@@ -64,5 +64,16 @@ Example: **LOW holds 57%** on the upper 18:00 line. When price reached that line
 - When each measurement ends, one line is saved in the **Pine logs**. You can turn that off in the settings.
 - This script has no alerts.
 
-## Credit
-The idea of measuring from 18:00 and 00:00 comes from **Kitt** ([@ICT_Concepts](https://x.com/ICT_Concepts)), "The Strongbow Model". The call follows ICT's power of three. The holds numbers are a separate count and are not Kitt's method.
+## Credit: ICT, and the lectures it comes from
+The concepts are from **ICT**, The Inner Circle Trader (Michael J. Huddleston).
+
+| In the script | Where ICT teaches it |
+|---|---|
+| Power of three, and the opening price as the key | 2016-17 Mentorship, Month 8 (April 2017), Lesson 8: Integrating Day Trades with HTF Entries |
+| The 00:00 (midnight) open | Month 8, Lesson 8, and Lesson 2: Defining the Daily Range |
+| The 18:00 (6:00 PM) open as the start of the new trading day | 2024 Mentorship, Lectures 3 and 5 |
+| The smaller leg (Judas) at about 1/3 of ADR | Month 8, Lesson 3: Central Bank Dealers Range |
+| The wrong-way limit | Month 8, Lesson 8 |
+| 5-day ADR as the expected range | Month 8, Lesson 1: Essentials to ICT Day Trading |
+
+**Not from a lecture:** the holds numbers, the no return lines, and turning ICT's pip numbers into a percent of ADR.

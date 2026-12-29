@@ -43,7 +43,7 @@ Measures how far price runs up and down from the 18:00 and 00:00 New York opens,
 ## Credits and licenses
 The time-based ranges and the three entry models in the Time-Based Range script come from **Rauf**. Thank you, Rauf.
 
-The idea of measuring from the 18:00 and 00:00 opens in the MMXM Specialist Open Measurement script comes from **Kitt** (@ICT_Concepts), "The Strongbow Model".
+The concepts in the MMXM Specialist Open Measurement script come from **ICT** (The Inner Circle Trader): 2016-17 Mentorship, Month 8, Lessons 1, 2, 3 and 8, and 2024 Mentorship, Lectures 3 and 5. The guide shows which part comes from which lecture.
 
 The BOS / MSS detection in the Unicorn + Breaker to Breaker script is **Lenny_Kiruthu**'s, under the same Mozilla Public License 2.0 linked below.
 

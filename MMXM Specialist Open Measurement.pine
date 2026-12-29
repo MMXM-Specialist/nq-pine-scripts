@@ -7,9 +7,17 @@ indicator("MMXM Specialist Open Measurement", "MMXM Open", overlay = true, max_l
 //  Measures how far price runs up and down from the 18:00 and 00:00 New York opens,
 //  and compares it with the 5-day average daily range (ADR).
 //
-//  The idea of measuring from 18:00 and 00:00 comes from Kitt (@ICT_Concepts),
-//  "The Strongbow Model". Kitt has not published entry rules, so there are none here.
-//  The "hold" numbers are a separate count on NQ history. They are not Kitt's method.
+//  CREDIT: the concepts are from ICT, The Inner Circle Trader (Michael J. Huddleston).
+//    2016-17 Mentorship, Month 8 (April 2017), Day Trading Model
+//      Lesson 8, Integrating Day Trades with HTF Entries: power of three, the opening
+//                price is the key, the midnight open, the wrong-way move from the open
+//      Lesson 3, Central Bank Dealers Range: the Judas swing is about 1/3 of ADR
+//      Lesson 2, Defining the Daily Range: the true day starts at midnight New York
+//      Lesson 1, Essentials to ICT Day Trading: expected range = 5-day ADR
+//    2024 Mentorship, Lectures 3 and 5: the 6:00 PM open starts the new trading day
+//
+//  The "hold" numbers are a separate count on NQ history. They are not from a lecture.
+//  There are no entry, stop or target rules in this script.
 //
 //  Study and measuring tool. Not a trade signal and not financial advice.
 // =====================================================================================
@@ -30,15 +38,15 @@ tz       = input.string("America/New_York", "Time zone", group = G_W)
 MODE_A   = "Next same anchor"
 MODE_B   = "Futures day roll (18:00)"
 winMode  = input.string(MODE_A, "Window ends", options = [MODE_A, MODE_B], group = G_W,
-     tooltip = "Kitt's post does not say where a measurement ends. On his chart the arrows look like they run to the next same anchor, so that is the default. The other choice ends the 00:00 window at the 18:00 roll.")
+     tooltip = "The lectures used here do not set an end time for this measurement. The default runs to the next same open, a full 24 hours. The other choice ends the 00:00 window at the 18:00 roll.")
 
-// ---------- Benchmarks (ICT Core Content, Month 8)
+// ---------- Benchmarks (ICT 2016-17 Mentorship, Month 8)
 adrLen   = input.int(5, "ADR days", minval = 1, group = G_B,
-     tooltip = "Month 8 L1: 'Expected daily range = the last 5 days' average daily range (ADR).'")
+     tooltip = "ICT Mentorship Month 8, Lesson 1: the expected daily range is about the last 5 days' average daily range (ADR).")
 judasPct = input.float(33.0, "Judas size limit, % of ADR", minval = 1, group = G_B,
-     tooltip = "Month 8 L3: 'power of three expects the Judas swing to be ~1/3 of ADR (~33 pips). Ideally <=33; rarely >40.'")
+     tooltip = "ICT Mentorship Month 8, Lesson 3: power of three expects the Judas swing to be about 1/3 of ADR, ideally 33 pips or less and rarely more than 40, on a 100-pip ADR.")
 wrongPct = input.float(60.0, "Wrong-way limit, % of ADR", minval = 1, group = G_B,
-     tooltip = "Month 8 L8: 'a 60-70-pip move the wrong way from the open before the real move is highly unlikely.' The lecture speaks in pips on a ~100-pip ADR; turning that into 60% of ADR is a conversion, not a lecture number. Change it if you disagree.")
+     tooltip = "ICT Mentorship Month 8, Lesson 8: a 60-70 pip move the wrong way from the open before the real move is highly unlikely. The lecture speaks in pips on a ~100-pip ADR; turning that into 60% of ADR is a conversion, not a lecture number. Change it if you disagree.")
 
 // ---------- Line inputs, 18:00 family
 l1On   = input.bool(true, "Show line", group = G_1)
@@ -148,17 +156,16 @@ type Anc
     line   ln     = na
     label  lb     = na
 
-// Kitt: "the mathematical measurements from 1800 and 0000."
 // A measurement starts only on a bar that OPENS exactly at the anchor. If no bar opens
 // there (holiday, weekend, or a timeframe whose bars do not start on the anchor),
 // nothing is measured for that anchor - it is not approximated.
 f_fires(int h, int m) =>
     time == timestamp(tz, year(time, tz), month(time, tz), dayofmonth(time, tz), h, m, 0)
 
-// Month 8 L8, Power of Three (daily):
-//   "Up day: open near the low -> small dip below the open -> expansion up -> close near the high."
-//   "Down day: open near the high -> small rise above the open -> expansion down -> close near the low."
-//   "The opening price is the key."
+// ICT Mentorship Month 8, Lesson 8, Power of Three (daily), in short:
+//   Up day:   open near the low  -> small dip below the open  -> expansion up   -> close near the high
+//   Down day: open near the high -> small rise above the open -> expansion down -> close near the low
+//   The opening price is the key.
 // FINAL read of a closed window. Order matters: the small leg must come FIRST to be a Judas.
 f_final(float U, float D, int hiT, int loT, float jLim) =>
     M = math.min(U, D)
@@ -176,7 +183,7 @@ f_final(float U, float D, int hiT, int loT, float jLim) =>
 //   IF price rose above the open by no more than the Judas size AND is back below the open
 //      AND the down leg is now the bigger leg -> BEARISH PO3
 //   IF both legs are larger than the Judas size -> MIXED (not a clean power of three)
-// Month 8 L3: "the Judas swing ~1/3 of ADR. Ideally <=33; rarely >40."
+// ICT Mentorship Month 8, Lesson 3: the Judas swing is about 1/3 of ADR.
 f_live(Anc a, float jLim, float wLim) =>
     string s = "NO WINDOW"
     int    k = 0   // 0 wait, 1 bull, -1 bear, 2 mixed
@@ -297,7 +304,7 @@ f_share(Anc a) =>
 f_used(Anc a) => a.active and not na(adr) ? f_pc((a.hi - a.lo) / adr * 100) : "-"
 f_lim(Anc a, float d) => a.active and not na(d) ? f_px(a.o + d) : "-"
 
-// ---------- Point of no return, hold number (a count on NQ history - not a lecture number, not Kitt's method)
+// ---------- Point of no return, hold number (a count on NQ history - not a lecture number)
 // "When price first reaches x% of ADR from the open on one side, the extreme already made on the OTHER side
 //  was never broken before the window ended on y% of days."
 // NQ 1-minute, Jan 2010 - Jun 24 2026, 4,070 windows from 18:00 and 3,838 from 00:00.
