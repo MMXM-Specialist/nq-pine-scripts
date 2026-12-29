@@ -63,6 +63,7 @@ Make a TradingView alert on this script and pick **Any alert() function call**. 
 
 ## Good to know
 - A swing SMT shows up **late on purpose**. The script waits 5 candles to be sure the swing is real.
-- A cycle SMT can show while a candle is still moving and go away before it closes. Wait for the close.
+- A cycle SMT shows **early**. Its line then follows price to the real high or low.
+- If the other market takes its level too, the cycle SMT is **removed**. Many of them are, so wait for the high or low to be in. The alert still fires early.
 - A swing SMT fades once a candle closes past the high or low it formed at.
 - The script calls a stack "high probability". That only means both cycles agree. It is not a tested win rate.

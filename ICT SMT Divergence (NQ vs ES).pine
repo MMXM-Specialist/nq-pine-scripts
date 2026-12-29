@@ -7,7 +7,8 @@
 //
 //  Swing SMT: compares the last two swing highs or swing lows.
 //  Cycle SMT: compares each 90-minute and 22.5-minute block of time with the one
-//  before it. When both agree, it is marked as a STACK.
+//  before it. When both agree, it is marked as a STACK. The line follows price to
+//  the real swing high or low, and is removed if the other market takes its level too.
 //
 //  SMT is a confirmation tool. Use it at a level you already care about.
 //  Study and annotation tool. Not a trade signal and not financial advice.
@@ -144,7 +145,6 @@ lineSt   = f_style(lnStyle)
 cycSt    = f_style(cycStyle)
 offPx    = lblOffTicks * syminfo.mintick
 
-int cycLblMult = cycPrcLbl ? 2 : 1
 int auxLblMult = math.max(1, (lnPrcLbl ? 1 : 0) + (showPair ? 1 : 0))
 
 f_xAnchor(string ha, int bLeft, int bRight) =>
@@ -189,17 +189,6 @@ var array<float> smtLv = array.new<float>()   // the extreme the SMT formed at
 var array<bool>  smtUp = array.new<bool>()    // true = bullish (at a low)
 var array<bool>  smtDone = array.new<bool>()
 var array<label> auxLb   = array.new<label>()   // swing price-label / pair markers
-
-var array<line>  ln90 = array.new<line>()
-var array<label> lb90 = array.new<label>()
-var array<line>  ln25 = array.new<line>()
-var array<label> lb25 = array.new<label>()
-var array<line>  lnStk = array.new<line>()
-var array<label> lbStk = array.new<label>()
-
-f_trimLn(array<line> arr, int cap) =>
-    if array.size(arr) > cap
-        line.delete(array.shift(arr))
 
 f_trimLb(array<label> arr, int cap) =>
     if array.size(arr) > cap
@@ -347,180 +336,284 @@ minsSince := minsSince < 0 ? minsSince + 1440 : minsSince
 int idx90  = int(math.floor(minsSince / 90.0))
 int idx225 = int(math.floor(minsSince / 22.5))
 
-var int   i90 = na
-var float a90CH = na, var float a90CL = na, var float a90PH = na, var float a90PL = na
-var int   a90CHb = na, var int a90CLb = na
-var float b90CH = na, var float b90CL = na, var float b90PH = na, var float b90PL = na
-var int   b90CHb = na, var int b90CLb = na
-var bool  f90Bear = false, var bool f90Bull = false
+// ── how many bars each side make a swing point here: the "Swing length" setting, capped at a quarter
+// of the cycle so a 22.5m cycle still works on a 5-minute chart.
+f_swLen(float cycMin) =>
+    math.max(1, math.min(pivLen, int(math.floor(cycMin / 4.0 / (timeframe.in_seconds() / 60.0)))))
+int sw90 = f_swLen(90.0)
+int sw25 = f_swLen(22.5)
 
+var int i90  = na
+var int i225 = na
 bool roll90 = na(i90) or idx90 != i90
-if roll90
-    b90CH := a90CH
-    b90CL := a90CL
-    b90PH := a90PH
-    b90PL := a90PL
-    b90CHb := a90CHb
-    b90CLb := a90CLb
-    a90CH := high
-    a90CL := low
-    a90PH := pHiCmp
-    a90PL := pLoCmp
-    a90CHb := bar_index
-    a90CLb := bar_index
-    f90Bear := false
-    f90Bull := false
-    i90 := idx90
-else
-    if high > a90CH
-        a90CH := high
-        a90CHb := bar_index
-    if low < a90CL
-        a90CL := low
-        a90CLb := bar_index
-    a90PH := math.max(a90PH, pHiCmp)
-    a90PL := math.min(a90PL, pLoCmp)
-
-var int   i225 = na
-var float a25CH = na, var float a25CL = na, var float a25PH = na, var float a25PL = na
-var int   a25CHb = na, var int a25CLb = na
-var float b25CH = na, var float b25CL = na, var float b25PH = na, var float b25PL = na
-var int   b25CHb = na, var int b25CLb = na
-var bool  f25Bear = false, var bool f25Bull = false
-
 bool roll25 = na(i225) or idx225 != i225
-if roll25
-    b25CH := a25CH
-    b25CL := a25CL
-    b25PH := a25PH
-    b25PL := a25PL
-    b25CHb := a25CHb
-    b25CLb := a25CLb
-    a25CH := high
-    a25CL := low
-    a25PH := pHiCmp
-    a25PL := pLoCmp
-    a25CHb := bar_index
-    a25CLb := bar_index
-    f25Bear := false
-    f25Bull := false
-    i225 := idx225
-else
-    if high > a25CH
-        a25CH := high
-        a25CHb := bar_index
-    if low < a25CL
-        a25CL := low
-        a25CLb := bar_index
-    a25PH := math.max(a25PH, pHiCmp)
-    a25PL := math.min(a25PL, pLoCmp)
+i90  := idx90
+i225 := idx225
 
+// ── one side (highs or lows) of one symbol. Lows are passed in negated, so "higher" is always "further".
+type Side
+    float cx = na   // extreme of the running cycle
+    int   cb = na
+    float r  = na   // the previous cycle's swing point (the reference)
+    int   rb = na
+    float h  = na   // furthest price since that swing point, inside the running cycle
+    int   hb = na
+
+f_side(Side s, float x, bool roll, int sw) =>
+    max_bars_back(x, 2000)
+    if roll
+        // the cycle that just ended leaves its extreme behind. If that extreme is only part of a leg
+        // that began earlier, step back to the swing point the leg came from.
+        s.r  := s.cx
+        s.rb := s.cb
+        if not na(s.rb)
+            for n = 0 to 200
+                float best  = s.r
+                int   bestB = s.rb
+                for k = 1 to sw
+                    int off = bar_index - s.rb + k
+                    if off <= 1900 and off <= bar_index
+                        if x[off] > best
+                            best  := x[off]
+                            bestB := bar_index - off
+                if bestB == s.rb
+                    break
+                s.r  := best
+                s.rb := bestB
+        s.h  := na
+        s.hb := na
+        s.cx := x
+        s.cb := bar_index
+    else if na(s.cx) or x > s.cx
+        s.cx := x
+        s.cb := bar_index
+    if not na(s.r)
+        if x > s.r and bar_index - s.rb <= sw
+            // the leg is still running past the cycle change, so the swing point is not in yet
+            s.r  := x
+            s.rb := bar_index
+            s.h  := na
+            s.hb := na
+        else if na(s.h) or x > s.h
+            s.h  := x
+            s.hb := bar_index
+    float leftMax = ta.highest(x, sw)[1]
+    max_bars_back(leftMax, 2000)
+    float leftAtH = na
+    if not na(s.hb)
+        int o = bar_index - s.hb
+        if o <= 1900
+            leftAtH := leftMax[o]
+    leftAtH
+
+var Side n90H = Side.new()
+var Side p90H = Side.new()
+var Side n90L = Side.new()
+var Side p90L = Side.new()
+var Side n25H = Side.new()
+var Side p25H = Side.new()
+var Side n25L = Side.new()
+var Side p25L = Side.new()
+float lf90H = f_side(n90H, high, roll90, sw90)
+float lp90H = f_side(p90H, pHiCmp, roll90, sw90)
+float lf90L = f_side(n90L, -low, roll90, sw90)
+float lp90L = f_side(p90L, -pLoCmp, roll90, sw90)
+float lf25H = f_side(n25H, high, roll25, sw25)
+float lp25H = f_side(p25H, pHiCmp, roll25, sw25)
+float lf25L = f_side(n25L, -low, roll25, sw25)
+float lp25L = f_side(p25L, -pLoCmp, roll25, sw25)
+
+// exactly one of the two symbols is past its own previous swing point, both of those swing points are
+// confirmed, and the chart's own point is not just the middle of a leg
+f_div(Side c, Side p, float leftMax, int sw) =>
+    not na(c.h) and not na(p.h) and bar_index - c.rb >= sw and bar_index - p.rb >= sw and
+         (c.h > c.r) != (p.h > p.r) and not (leftMax > c.h)
+
+// ── a drawn cycle SMT
+type CycMark
+    line  ln
+    label lb
+    label pl
+    bool  bear
+    bool  stack
+    int   born
+    int   b0
+    float r
+    float pr
+    int   eb
+    float e
+    float p
+    bool  rolled = false
+    bool  live   = true
+
+var array<CycMark> m90  = array.new<CycMark>()
+var array<CycMark> m25  = array.new<CycMark>()
+var array<CycMark> mStk = array.new<CycMark>()
+
+f_new(Side c, Side p, bool bear, bool stack, color col, string txt) =>
+    float y  = bear ? c.h : -c.h
+    float y0 = bear ? c.r : -c.r
+    line ln = line.new(c.rb, y0, c.hb, y, color = op(col, cycOpac), width = stack ? cycW + stackBump : cycW, style = cycSt, xloc = xloc.bar_index)
+    label lb = label.new(f_xAnchor(cycHAl, c.rb, c.hb), f_yAnchor(cycVAl, y, bear), txt, xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cycColMat ? col : cycCol, cycTOpac), textalign = f_halign(cycHAl), size = stack ? cycStkSzV : cycSz, text_font_family = f_font(cycFont))
+    label pl = cycPrcLbl ? label.new(c.hb + lblOffBars, y, str.tostring(y, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont)) : label(na)
+    CycMark.new(ln, lb, pl, bear, stack, bar_index, c.rb, c.r, p.r, c.hb, c.h, p.h)
+
+f_kill(CycMark m) =>
+    line.delete(m.ln)
+    label.delete(m.lb)
+    label.delete(m.pl)
+
+// walk every live SMT to the real swing point; remove it if the other symbol takes its level too.
+// returns the bar a bearish / bullish SMT was born on when one was removed on this bar
+f_walk(array<CycMark> arr, bool roll, int sw) =>
+    int goneBear = na
+    int goneBull = na
+    if array.size(arr) > 0
+        for i = array.size(arr) - 1 to 0
+            CycMark m = array.get(arr, i)
+            if m.live
+                if roll
+                    m.rolled := true
+                if m.rolled and bar_index - m.eb > sw
+                    m.live := false
+                else
+                    float x = m.bear ? high : -low
+                    float y = m.bear ? pHiCmp : -pLoCmp
+                    if x > m.e
+                        m.e  := x
+                        m.eb := bar_index
+                        float px = m.bear ? x : -x
+                        line.set_xy2(m.ln, bar_index, px)
+                        label.set_xy(m.lb, f_xAnchor(cycHAl, m.b0, bar_index), f_yAnchor(cycVAl, px, m.bear))
+                        if not na(m.pl)
+                            label.set_xy(m.pl, bar_index + lblOffBars, px)
+                            label.set_text(m.pl, str.tostring(px, format.mintick))
+                    if y > m.p
+                        m.p := y
+                    if m.e > m.r and m.p > m.pr
+                        if m.bear
+                            goneBear := m.born
+                        else
+                            goneBull := m.born
+                        f_kill(m)
+                        array.remove(arr, i)
+    [goneBear, goneBull]
+
+// finished SMTs count toward the "Historical … to show" number; a live one is extra until it settles,
+// so a mark that ends up removed never pushes a good one off the chart
+f_keep(array<CycMark> arr, int cap) =>
+    int done = 0
+    if array.size(arr) > 0
+        for i = array.size(arr) - 1 to 0
+            CycMark m = array.get(arr, i)
+            if not m.live
+                done += 1
+                if done > cap
+                    f_kill(m)
+                    array.remove(arr, i)
+
+[gone90Bear, gone90Bull] = f_walk(m90, roll90, sw90)
+f_walk(m25, roll25, sw25)
+f_walk(mStk, roll25, sw25)
+
+// ── the 90m SMT, held live until price trades through its extreme
 var bool  live90Bear = false
 var bool  live90Bull = false
 var float lvl90 = na
 var int   bar90 = na
+var bool  f90Bear = false
+var bool  f90Bull = false
+var bool  f25Bear = false
+var bool  f25Bull = false
+if roll90
+    f90Bear := false
+    f90Bull := false
+if roll25
+    f25Bear := false
+    f25Bull := false
+
+// the external level follows its line, and a removed 90m SMT is no longer an external SMT
+if array.size(m90) > 0
+    for m in m90
+        if m.live and m.born == bar90 and ((m.bear and live90Bear) or (not m.bear and live90Bull))
+            lvl90 := m.bear ? m.e : -m.e
+if not na(gone90Bear) and gone90Bear == bar90
+    live90Bear := false
+if not na(gone90Bull) and gone90Bull == bar90
+    live90Bull := false
+
+// a stack whose 90m half was removed is only a 22.5m SMT, so it is redrawn as one
+f_unstack(bool bear, int born90) =>
+    if array.size(mStk) > 0
+        for i = array.size(mStk) - 1 to 0
+            CycMark m = array.get(mStk, i)
+            if m.bear == bear and m.born >= born90
+                m.stack := false
+                line.set_color(m.ln, op(c225Col, cycOpac))
+                line.set_width(m.ln, cycW)
+                label.set_text(m.lb, bear ? "SMT 22.5m ↓" : "SMT 22.5m ↑")
+                label.set_textcolor(m.lb, op(cycColMat ? c225Col : cycCol, cycTOpac))
+                label.set_size(m.lb, cycSz)
+                if not na(m.pl)
+                    label.set_textcolor(m.pl, op(c225Col, cycOpac))
+                array.remove(mStk, i)
+                int at = array.size(m25)
+                while at > 0 and array.get(m25, math.max(at - 1, 0)).born > m.born
+                    at -= 1
+                array.insert(m25, at, m)
+if not na(gone90Bear)
+    f_unstack(true, gone90Bear)
+if not na(gone90Bull)
+    f_unstack(false, gone90Bull)
 
 bool cycOK = useCyc and pairOK and gateOK
+bool d90Bear = f_div(n90H, p90H, lf90H, sw90)
+bool d90Bull = f_div(n90L, p90L, lf90L, sw90)
+bool d25Bear = f_div(n25H, p25H, lf25H, sw25)
+bool d25Bull = f_div(n25L, p25L, lf25L, sw25)
 
-bool new90Bear = false
-bool new90Bull = false
-if cycOK and use90 and not na(b90CH) and not na(b90PH)
-    if not f90Bear and ((a90CH > b90CH) != (a90PH > b90PH))
-        f90Bear := true
-        new90Bear := true
-    if not f90Bull and ((a90CL < b90CL) != (a90PL < b90PL))
-        f90Bull := true
-        new90Bull := true
-
+bool new90Bear = cycOK and use90 and not f90Bear and d90Bear
+bool new90Bull = cycOK and use90 and not f90Bull and d90Bull
 if new90Bear
+    f90Bear := true
     live90Bear := true
     live90Bull := false
-    lvl90 := a90CH
+    lvl90 := n90H.h
     bar90 := bar_index
-    array.push(ln90, line.new(b90CHb, b90CH, a90CHb, a90CH, color = op(c90Col, cycOpac), width = cycW, style = cycSt, xloc = xloc.bar_index))
-    f_trimLn(ln90, keep90)
-    array.push(lb90, label.new(f_xAnchor(cycHAl, b90CHb, a90CHb), f_yAnchor(cycVAl, a90CH, true), "SMT 90m ↓", xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cycColMat ? c90Col : cycCol, cycTOpac), textalign = f_halign(cycHAl), size = cycSz, text_font_family = f_font(cycFont)))
-    f_trimLb(lb90, keep90 * cycLblMult)
-    if cycPrcLbl
-        array.push(lb90, label.new(a90CHb + lblOffBars, a90CH, str.tostring(a90CH, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(c90Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont)))
-        f_trimLb(lb90, keep90 * cycLblMult)
+    array.push(m90, f_new(n90H, p90H, true, false, c90Col, "SMT 90m ↓"))
 if new90Bull
+    f90Bull := true
     live90Bull := true
     live90Bear := false
-    lvl90 := a90CL
+    lvl90 := -n90L.h
     bar90 := bar_index
-    array.push(ln90, line.new(b90CLb, b90CL, a90CLb, a90CL, color = op(c90Col, cycOpac), width = cycW, style = cycSt, xloc = xloc.bar_index))
-    f_trimLn(ln90, keep90)
-    array.push(lb90, label.new(f_xAnchor(cycHAl, b90CLb, a90CLb), f_yAnchor(cycVAl, a90CL, false), "SMT 90m ↑", xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cycColMat ? c90Col : cycCol, cycTOpac), textalign = f_halign(cycHAl), size = cycSz, text_font_family = f_font(cycFont)))
-    f_trimLb(lb90, keep90 * cycLblMult)
-    if cycPrcLbl
-        array.push(lb90, label.new(a90CLb + lblOffBars, a90CL, str.tostring(a90CL, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(c90Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont)))
-        f_trimLb(lb90, keep90 * cycLblMult)
+    array.push(m90, f_new(n90L, p90L, false, false, c90Col, "SMT 90m ↑"))
 
+// the external SMT dies when price trades through the extreme it formed at
 if live90Bear and close > lvl90
     live90Bear := false
 if live90Bull and close < lvl90
     live90Bull := false
 
-bool new25Bear = false
-bool new25Bull = false
-if cycOK and use225 and not na(b25CH) and not na(b25PH)
-    if not f25Bear and ((a25CH > b25CH) != (a25PH > b25PH))
-        f25Bear := true
-        new25Bear := true
-    if not f25Bull and ((a25CL < b25CL) != (a25PL < b25PL))
-        f25Bull := true
-        new25Bull := true
+// ── the 22.5m SMT
+bool new25Bear = cycOK and use225 and not f25Bear and d25Bear
+bool new25Bull = cycOK and use225 and not f25Bull and d25Bull
 
+// ── the stack: internal agreeing with a still-live external
 bool stackBear = new25Bear and live90Bear and not na(bar90) and bar_index - bar90 <= stackBars
 bool stackBull = new25Bull and live90Bull and not na(bar90) and bar_index - bar90 <= stackBars
 
+// a stack is its own kind of SMT, so it is kept in its own bucket with its own count
 if new25Bear
-    line  l25b = line.new(b25CHb, b25CH, a25CHb, a25CH, color = op(stackBear ? cStack : c225Col, cycOpac), width = stackBear ? cycW + stackBump : cycW, style = cycSt, xloc = xloc.bar_index)
-    label t25b = label.new(f_xAnchor(cycHAl, b25CHb, a25CHb), f_yAnchor(cycVAl, a25CH, true), stackBear ? "SMT STACK ↓\n90m external + 22.5m internal" : "SMT 22.5m ↓",
-         xloc = xloc.bar_index, style = label.style_none, color = color(na),
-         textcolor = op(cycColMat ? (stackBear ? cStack : c225Col) : cycCol, cycTOpac),
-         textalign = f_halign(cycHAl), size = stackBear ? cycStkSzV : cycSz, text_font_family = f_font(cycFont))
-    label p25b = na
-    if cycPrcLbl
-        p25b := label.new(a25CHb + lblOffBars, a25CH, str.tostring(a25CH, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(stackBear ? cStack : c225Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont))
-    if stackBear
-        array.push(lnStk, l25b)
-        array.push(lbStk, t25b)
-        if not na(p25b)
-            array.push(lbStk, p25b)
-        f_trimLn(lnStk, keepStk)
-        f_trimLb(lbStk, keepStk * cycLblMult)
-    else
-        array.push(ln25, l25b)
-        array.push(lb25, t25b)
-        if not na(p25b)
-            array.push(lb25, p25b)
-        f_trimLn(ln25, keep25)
-        f_trimLb(lb25, keep25 * cycLblMult)
+    f25Bear := true
+    array.push(stackBear ? mStk : m25, f_new(n25H, p25H, true, stackBear, stackBear ? cStack : c225Col, stackBear ? "SMT STACK ↓\n90m external + 22.5m internal" : "SMT 22.5m ↓"))
 if new25Bull
-    line  l25u = line.new(b25CLb, b25CL, a25CLb, a25CL, color = op(stackBull ? cStack : c225Col, cycOpac), width = stackBull ? cycW + stackBump : cycW, style = cycSt, xloc = xloc.bar_index)
-    label t25u = label.new(f_xAnchor(cycHAl, b25CLb, a25CLb), f_yAnchor(cycVAl, a25CL, false), stackBull ? "SMT STACK ↑\n90m external + 22.5m internal" : "SMT 22.5m ↑",
-         xloc = xloc.bar_index, style = label.style_none, color = color(na),
-         textcolor = op(cycColMat ? (stackBull ? cStack : c225Col) : cycCol, cycTOpac),
-         textalign = f_halign(cycHAl), size = stackBull ? cycStkSzV : cycSz, text_font_family = f_font(cycFont))
-    label p25u = na
-    if cycPrcLbl
-        p25u := label.new(a25CLb + lblOffBars, a25CL, str.tostring(a25CL, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(stackBull ? cStack : c225Col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont))
-    if stackBull
-        array.push(lnStk, l25u)
-        array.push(lbStk, t25u)
-        if not na(p25u)
-            array.push(lbStk, p25u)
-        f_trimLn(lnStk, keepStk)
-        f_trimLb(lbStk, keepStk * cycLblMult)
-    else
-        array.push(ln25, l25u)
-        array.push(lb25, t25u)
-        if not na(p25u)
-            array.push(lb25, p25u)
-        f_trimLn(ln25, keep25)
-        f_trimLb(lb25, keep25 * cycLblMult)
+    f25Bull := true
+    array.push(stackBull ? mStk : m25, f_new(n25L, p25L, false, stackBull, stackBull ? cStack : c225Col, stackBull ? "SMT STACK ↑\n90m external + 22.5m internal" : "SMT 22.5m ↑"))
+
+f_keep(m90, keep90)
+f_keep(m25, keep25)
+f_keep(mStk, keepStk)
 
 bgcolor(stackBg ? (stackBear ? color.new(cStack, 88) : stackBull ? color.new(cStack, 88) : na) : na)
 
