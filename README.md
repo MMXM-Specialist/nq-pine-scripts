@@ -1,6 +1,6 @@
 # TradingView Pine scripts for NQ / MNQ
 
-Six free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
+Seven free indicators for TradingView, built around ICT ideas. They mark the chart for study. They are **not trade signals and not financial advice**.
 
 ## How to use one
 1. Click the script, then the copy button.
@@ -15,6 +15,7 @@ Each script has its own short guide. Click to read it here.
 - [First Presented FVG](<How to use - First Presented FVG.md>)
 - [ICT SMT Divergence](<How to use - ICT SMT Divergence.md>)
 - [Unicorn + Breaker to Breaker](<How to use - Unicorn + Breaker to Breaker.md>)
+- [MMXM Specialist Open Measurement](<How to use - MMXM Specialist Open Measurement.md>)
 
 ## The scripts
 
@@ -36,8 +37,13 @@ Marks where only one of NQ and ES takes the previous high or low, by swings and 
 ### Unicorn + Breaker to Breaker
 Marks the Unicorn (a breaker block with a fair value gap over it) and the breaker to breaker setup (entry on one breaker, target inside the other). Made for a 1-minute chart.
 
+### MMXM Specialist Open Measurement
+Measures how far price runs up and down from the 18:00 and 00:00 New York opens, compares it with the 5-day average range, and shows it in a table. Use it on a chart of 1 hour or lower. The no return lines are for NQ and MNQ only.
+
 ## Credits and licenses
 The time-based ranges and the three entry models in the Time-Based Range script come from **Rauf**. Thank you, Rauf.
+
+The idea of measuring from the 18:00 and 00:00 opens in the MMXM Specialist Open Measurement script comes from **Kitt** (@ICT_Concepts), "The Strongbow Model".
 
 The BOS / MSS detection in the Unicorn + Breaker to Breaker script is **Lenny_Kiruthu**'s, under the same Mozilla Public License 2.0 linked below.
 

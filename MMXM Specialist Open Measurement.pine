@@ -1,0 +1,452 @@
+//@version=6
+indicator("MMXM Specialist Open Measurement", "MMXM Open", overlay = true, max_lines_count = 200, max_labels_count = 200)
+
+// =====================================================================================
+//  MMXM SPECIALIST OPEN MEASUREMENT
+//
+//  Measures how far price runs up and down from the 18:00 and 00:00 New York opens,
+//  and compares it with the 5-day average daily range (ADR).
+//
+//  The idea of measuring from 18:00 and 00:00 comes from Kitt (@ICT_Concepts),
+//  "The Strongbow Model". Kitt has not published entry rules, so there are none here.
+//  The "hold" numbers are a separate count on NQ history. They are not Kitt's method.
+//
+//  Study and measuring tool. Not a trade signal and not financial advice.
+// =====================================================================================
+
+// ---------- Groups
+G_W = "Measurement window"
+G_B = "Lecture benchmarks"
+G_1 = "Line - 18:00 open"
+G_2 = "Line - 00:00 open"
+G_P = "Point of no return (NQ study)"
+G_3 = "Point of no return - 18:00 lines"
+G_4 = "Point of no return - 00:00 lines"
+G_T = "Table"
+G_L = "Pine log"
+
+// ---------- Window
+tz       = input.string("America/New_York", "Time zone", group = G_W)
+MODE_A   = "Next same anchor"
+MODE_B   = "Futures day roll (18:00)"
+winMode  = input.string(MODE_A, "Window ends", options = [MODE_A, MODE_B], group = G_W,
+     tooltip = "Kitt's post does not say where a measurement ends. On his chart the arrows look like they run to the next same anchor, so that is the default. The other choice ends the 00:00 window at the 18:00 roll.")
+
+// ---------- Benchmarks (ICT Core Content, Month 8)
+adrLen   = input.int(5, "ADR days", minval = 1, group = G_B,
+     tooltip = "Month 8 L1: 'Expected daily range = the last 5 days' average daily range (ADR).'")
+judasPct = input.float(33.0, "Judas size limit, % of ADR", minval = 1, group = G_B,
+     tooltip = "Month 8 L3: 'power of three expects the Judas swing to be ~1/3 of ADR (~33 pips). Ideally <=33; rarely >40.'")
+wrongPct = input.float(60.0, "Wrong-way limit, % of ADR", minval = 1, group = G_B,
+     tooltip = "Month 8 L8: 'a 60-70-pip move the wrong way from the open before the real move is highly unlikely.' The lecture speaks in pips on a ~100-pip ADR; turning that into 60% of ADR is a conversion, not a lecture number. Change it if you disagree.")
+
+// ---------- Line inputs, 18:00 family
+l1On   = input.bool(true, "Show line", group = G_1)
+l1Col  = input.color(color.teal, "Colour", group = G_1)
+l1Op   = input.int(0, "Opacity (0 = solid, 100 = invisible)", minval = 0, maxval = 100, group = G_1)
+l1W    = input.int(1, "Thickness", minval = 1, group = G_1)
+l1St   = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_1)
+l1Px   = input.bool(true, "Price label", group = G_1, tooltip = "A drawn line cannot put its price on the price axis in Pine. This writes the price beside the line's text instead.")
+l1Txt  = input.string("18:00 Open", "Text", group = G_1)
+l1TCol = input.color(color.teal, "Text colour", group = G_1)
+l1TSz  = input.int(14, "Text size", minval = 6, group = G_1)
+l1B    = input.bool(false, "Bold", group = G_1)
+l1I    = input.bool(false, "Italic", group = G_1)
+l1V    = input.string("Top", "Vertical alignment", options = ["Top", "Middle", "Bottom"], group = G_1)
+l1H    = input.string("Right", "Horizontal alignment", options = ["Left", "Center", "Right"], group = G_1)
+
+// ---------- Line inputs, 00:00 family
+l2On   = input.bool(true, "Show line", group = G_2)
+l2Col  = input.color(color.blue, "Colour", group = G_2)
+l2Op   = input.int(0, "Opacity (0 = solid, 100 = invisible)", minval = 0, maxval = 100, group = G_2)
+l2W    = input.int(1, "Thickness", minval = 1, group = G_2)
+l2St   = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_2)
+l2Px   = input.bool(true, "Price label", group = G_2, tooltip = "A drawn line cannot put its price on the price axis in Pine. This writes the price beside the line's text instead.")
+l2Txt  = input.string("00:00 Open", "Text", group = G_2)
+l2TCol = input.color(color.blue, "Text colour", group = G_2)
+l2TSz  = input.int(14, "Text size", minval = 6, group = G_2)
+l2B    = input.bool(false, "Bold", group = G_2)
+l2I    = input.bool(false, "Italic", group = G_2)
+l2V    = input.string("Top", "Vertical alignment", options = ["Top", "Middle", "Bottom"], group = G_2)
+l2H    = input.string("Right", "Horizontal alignment", options = ["Left", "Center", "Right"], group = G_2)
+
+// ---------- Point of no return lines, inputs
+// The distance is a list, not a free number: the hold number was only counted at these steps.
+pnrPct  = input.string("33", "Distance from the open, % of ADR", options = ["10", "20", "25", "33", "40", "50", "60"], group = G_P,
+     tooltip = "Only these steps were counted in the NQ study, so only these have a hold number. It was counted on full 24-hour windows (Window ends = Next same anchor).")
+pnrOdds = input.bool(true, "Show the hold number on the line", group = G_P,
+     tooltip = "How often the low (or high) already made when the line was hit was never broken before the window ended. NQ, 2010 to June 2026. It is NOT an edge: a coin-flip market gives about the same side odds.")
+pnrPast = input.int(0, "Past windows to show", minval = 0, maxval = 20, group = G_P)
+
+n1On   = input.bool(true, "Show lines", group = G_3)
+n1Col  = input.color(color.teal, "Colour", group = G_3)
+n1Op   = input.int(0, "Opacity (0 = solid, 100 = invisible)", minval = 0, maxval = 100, group = G_3)
+n1W    = input.int(1, "Thickness", minval = 1, group = G_3)
+n1St   = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_3)
+n1Px   = input.bool(true, "Price label", group = G_3)
+n1Txt  = input.string("18:00 No return", "Text", group = G_3)
+n1TCol = input.color(color.teal, "Text colour", group = G_3)
+n1TSz  = input.int(14, "Text size", minval = 6, group = G_3)
+n1B    = input.bool(false, "Bold", group = G_3)
+n1I    = input.bool(false, "Italic", group = G_3)
+n1V    = input.string("Outside", "Vertical alignment", options = ["Outside", "Top", "Middle", "Bottom"], group = G_3, tooltip = "Outside = above the upper line, below the lower line.")
+n1H    = input.string("Right", "Horizontal alignment", options = ["Left", "Center", "Right"], group = G_3)
+
+n2On   = input.bool(true, "Show lines", group = G_4)
+n2Col  = input.color(color.blue, "Colour", group = G_4)
+n2Op   = input.int(0, "Opacity (0 = solid, 100 = invisible)", minval = 0, maxval = 100, group = G_4)
+n2W    = input.int(1, "Thickness", minval = 1, group = G_4)
+n2St   = input.string("Dashed", "Line style", options = ["Solid", "Dashed", "Dotted"], group = G_4)
+n2Px   = input.bool(true, "Price label", group = G_4)
+n2Txt  = input.string("00:00 No return", "Text", group = G_4)
+n2TCol = input.color(color.blue, "Text colour", group = G_4)
+n2TSz  = input.int(14, "Text size", minval = 6, group = G_4)
+n2B    = input.bool(false, "Bold", group = G_4)
+n2I    = input.bool(false, "Italic", group = G_4)
+n2V    = input.string("Outside", "Vertical alignment", options = ["Outside", "Top", "Middle", "Bottom"], group = G_4, tooltip = "Outside = above the upper line, below the lower line.")
+n2H    = input.string("Right", "Horizontal alignment", options = ["Left", "Center", "Right"], group = G_4)
+
+// ---------- Table / log
+tblOn   = input.bool(true, "Show table", group = G_T)
+tblPos  = input.string("Top right", "Position", options = ["Top right", "Top left", "Bottom right", "Bottom left", "Middle right", "Middle left"], group = G_T)
+tblSz   = input.int(14, "Text size", minval = 6, group = G_T)
+tblTxt  = input.color(color.white, "Text colour", group = G_T)
+tblBg   = input.color(color.new(#131722, 0), "Background", group = G_T)
+tblHdr  = input.color(color.new(#2a2e39, 0), "Header background", group = G_T)
+bullCol = input.color(color.new(#089981, 0), "Bullish call colour", group = G_T)
+bearCol = input.color(color.new(#f23645, 0), "Bearish call colour", group = G_T)
+mixCol  = input.color(color.new(#ff9800, 0), "Mixed call colour", group = G_T)
+waitCol = input.color(color.new(#5d606b, 0), "Waiting colour", group = G_T)
+logOn   = input.bool(true, "Write one log line when each window closes", group = G_L)
+
+// ---------- Helpers
+f_ls(string s) => s == "Dashed" ? line.style_dashed : s == "Dotted" ? line.style_dotted : line.style_solid
+f_fmt(bool b, bool i) => b and i ? text.format_bold + text.format_italic : b ? text.format_bold : i ? text.format_italic : text.format_none
+// Labels never draw a background. Pine centres text ON its anchor,
+// so the style pushes the body off the anchor and color(na) keeps the pointer invisible.
+f_lbStyle(string v, string h) => v == "Top" ? label.style_label_down : v == "Bottom" ? label.style_label_up : h == "Right" ? label.style_label_left : h == "Left" ? label.style_label_right : label.style_label_center
+f_pos(string p) => p == "Top left" ? position.top_left : p == "Bottom right" ? position.bottom_right : p == "Bottom left" ? position.bottom_left : p == "Middle right" ? position.middle_right : p == "Middle left" ? position.middle_left : position.top_right
+f_px(float x) => str.tostring(x, format.mintick)
+f_pc(float x) => str.tostring(x, "0.00") + "%"
+
+// 5-day ADR from completed days only (no repaint)
+adr  = request.security(syminfo.tickerid, "D", ta.sma(high - low, adrLen)[1], lookahead = barmerge.lookahead_on)
+jMax = adr * judasPct / 100.0
+wMax = adr * wrongPct / 100.0
+
+// ---------- One anchor = one measurement
+type Anc
+    string name
+    bool   active = false
+    float  o      = na
+    float  hi     = na
+    float  lo     = na
+    int    hiT    = na
+    int    loT    = na
+    int    t0     = na
+    int    endT   = na   // 17:00, when the trading day ends: the drawn levels stop walking here
+    line   ln     = na
+    label  lb     = na
+
+// Kitt: "the mathematical measurements from 1800 and 0000."
+// A measurement starts only on a bar that OPENS exactly at the anchor. If no bar opens
+// there (holiday, weekend, or a timeframe whose bars do not start on the anchor),
+// nothing is measured for that anchor - it is not approximated.
+f_fires(int h, int m) =>
+    time == timestamp(tz, year(time, tz), month(time, tz), dayofmonth(time, tz), h, m, 0)
+
+// Month 8 L8, Power of Three (daily):
+//   "Up day: open near the low -> small dip below the open -> expansion up -> close near the high."
+//   "Down day: open near the high -> small rise above the open -> expansion down -> close near the low."
+//   "The opening price is the key."
+// FINAL read of a closed window. Order matters: the small leg must come FIRST to be a Judas.
+f_final(float U, float D, int hiT, int loT, float jLim) =>
+    M = math.min(U, D)
+    string r = "MIXED"
+    if not na(jLim) and M <= jLim
+        if D < U
+            r := loT <= hiT ? "BULLISH PO3 (open near low)" : "ROUND TRIP (ran up first, then back under the open)"
+        else if U < D
+            r := hiT <= loT ? "BEARISH PO3 (open near high)" : "ROUND TRIP (ran down first, then back over the open)"
+    r
+
+// LIVE call while the window is open. Same lecture shape, read as if-this-then-that:
+//   IF price dipped below the open by no more than the Judas size AND is back above the open
+//      AND the up leg is now the bigger leg  -> BULLISH PO3
+//   IF price rose above the open by no more than the Judas size AND is back below the open
+//      AND the down leg is now the bigger leg -> BEARISH PO3
+//   IF both legs are larger than the Judas size -> MIXED (not a clean power of three)
+// Month 8 L3: "the Judas swing ~1/3 of ADR. Ideally <=33; rarely >40."
+f_live(Anc a, float jLim, float wLim) =>
+    string s = "NO WINDOW"
+    int    k = 0   // 0 wait, 1 bull, -1 bear, 2 mixed
+    if a.active
+        s := "WAITING - no clean Judas yet"
+        U = a.hi - a.o
+        D = a.o - a.lo
+        M = math.min(U, D)
+        if na(jLim)
+            s := "WAITING - ADR not loaded"
+        else if M > jLim
+            s := M >= wLim ? "MIXED - wrong-way leg past limit" : "MIXED - both legs past Judas size"
+            k := 2
+        else if close > a.o and D > 0 and U > D
+            s := "BULLISH PO3"
+            k := 1
+        else if close < a.o and U > 0 and D > U
+            s := "BEARISH PO3"
+            k := -1
+    [s, k]
+
+method closeWin(Anc a) =>
+    if a.active
+        U = a.hi - a.o
+        D = a.o - a.lo
+        M = math.min(U, D)
+        X = math.max(U, D)
+        R = U + D
+        first = a.hiT < a.loT ? "HIGH" : a.loT < a.hiT ? "LOW" : "SAME BAR"
+        if logOn
+            log.info("MMXM SPECIALIST | {0} | start {1} | O {2} | H {3} | L {4} | Up {5} ({6}) | Down {7} ({8}) | first {9} | Manip {10} | Distrib {11} | Range {12} | Judas share {13} | ADR{14} {15} | Manip/ADR {16} | Range/ADR {17} | {18}",
+                 a.name, str.format_time(a.t0, "yyyy-MM-dd HH:mm", tz), f_px(a.o), f_px(a.hi), f_px(a.lo),
+                 f_px(U), f_pc(U / a.o * 100), f_px(D), f_pc(D / a.o * 100), first,
+                 f_px(M), f_px(X), f_px(R), R > 0 ? f_pc(M / R * 100) : "n/a",
+                 str.tostring(adrLen), na(adr) ? "n/a" : f_px(adr), na(adr) ? "n/a" : f_pc(M / adr * 100), na(adr) ? "n/a" : f_pc(R / adr * 100),
+                 f_final(U, D, a.hiT, a.loT, jMax))
+        a.active := false
+
+// Every level stops at 17:00.
+// The first 17:00 after the open. 12 hours after 18:00 or 00:00 is always on the day that 17:00 belongs to.
+// Only the drawing stops. The table, the log and the hold number still run to the end of the window.
+f_dayEnd(int t0) =>
+    int t = t0 + 12 * 60 * 60 * 1000
+    timestamp(tz, year(t, tz), month(t, tz), dayofmonth(t, tz), 17, 0, 0)
+
+method startWin(Anc a, bool on, color c, int op, int w, string st) =>
+    a.active := true
+    a.o   := open
+    a.hi  := high
+    a.lo  := low
+    a.hiT := time
+    a.loT := time
+    a.t0  := time
+    a.endT := f_dayEnd(time)
+    a.ln  := na
+    a.lb  := na
+    if on
+        a.ln := line.new(time, open, time, open, xloc = xloc.bar_time, color = color.new(c, op), width = w, style = f_ls(st))
+
+// Walk with price: the line ends on the current candle and steps one
+// candle right as each bar prints, until 17:00. Only the current instance walks; past ones stay frozen.
+method walk(Anc a, bool px, string txt, color tc, int ts, bool b, bool i, string v, string h) =>
+    if a.active
+        if high > a.hi
+            a.hi  := high
+            a.hiT := time
+        if low < a.lo
+            a.lo  := low
+            a.loT := time
+        if not na(a.ln) and time < a.endT
+            a.ln.set_x2(time)
+            lx = h == "Left" ? a.t0 : h == "Center" ? int((a.t0 + time) / 2) : time
+            lt = txt + (px ? (txt == "" ? "" : "  ") + f_px(a.o) : "")
+            if na(a.lb)
+                a.lb := label.new(lx, a.o, lt, xloc = xloc.bar_time, style = f_lbStyle(v, h), color = color(na), textcolor = tc, size = ts, text_formatting = f_fmt(b, i))
+            a.lb.set_x(lx)
+            a.lb.set_text(lt)
+
+var Anc a18 = Anc.new("18:00")
+var Anc a00 = Anc.new("00:00")
+
+fire18 = f_fires(18, 0)
+fire00 = f_fires(0, 0)
+
+if fire18
+    a18.closeWin()
+    if winMode == MODE_B
+        a00.closeWin()
+    a18.startWin(l1On, l1Col, l1Op, l1W, l1St)
+if fire00
+    a00.closeWin()
+    a00.startWin(l2On, l2Col, l2Op, l2W, l2St)
+
+a18.walk(l1Px, l1Txt, l1TCol, l1TSz, l1B, l1I, l1V, l1H)
+a00.walk(l2Px, l2Txt, l2TCol, l2TSz, l2B, l2I, l2V, l2H)
+
+// ---------- Table
+[s18, k18] = f_live(a18, jMax, wMax)
+[s00, k00] = f_live(a00, jMax, wMax)
+
+f_kcol(int k) => k == 1 ? bullCol : k == -1 ? bearCol : k == 2 ? mixCol : waitCol
+
+f_up(Anc a)    => a.active ? "+" + f_px(a.hi - a.o) + "  " + f_pc((a.hi - a.o) / a.o * 100) : "-"
+f_dn(Anc a)    => a.active ? "-" + f_px(a.o - a.lo) + "  " + f_pc((a.o - a.lo) / a.o * 100) : "-"
+f_first(Anc a) => not a.active ? "-" : a.hiT < a.loT ? "HIGH first" : a.loT < a.hiT ? "LOW first" : "same bar"
+f_judas(Anc a) =>
+    string r = "-"
+    if a.active
+        M = math.min(a.hi - a.o, a.o - a.lo)
+        r := f_px(M) + (na(adr) ? "" : "  " + f_pc(M / adr * 100) + " of ADR")
+    r
+f_share(Anc a) =>
+    string r = "-"
+    if a.active
+        R = a.hi - a.lo
+        r := R > 0 ? f_pc(math.min(a.hi - a.o, a.o - a.lo) / R * 100) : "-"
+    r
+f_used(Anc a) => a.active and not na(adr) ? f_pc((a.hi - a.lo) / adr * 100) : "-"
+f_lim(Anc a, float d) => a.active and not na(d) ? f_px(a.o + d) : "-"
+
+// ---------- Point of no return, hold number (a count on NQ history - not a lecture number, not Kitt's method)
+// "When price first reaches x% of ADR from the open on one side, the extreme already made on the OTHER side
+//  was never broken before the window ended on y% of days."
+// NQ 1-minute, Jan 2010 - Jun 24 2026, 4,070 windows from 18:00 and 3,838 from 00:00.
+// ADR is locked when the window opens, so a line never moves up or down after it is drawn.
+var float[] PNR_X  = array.from(10.0, 20.0, 25.0, 33.0, 40.0, 50.0, 60.0)
+var float[] PNR_18 = array.from(17.9, 36.2, 45.1, 57.3, 66.8, 76.3, 83.0)
+var float[] PNR_00 = array.from(18.3, 38.5, 47.4, 59.3, 68.1, 77.3, 84.0)
+isNQ = syminfo.root == "NQ" or syminfo.root == "MNQ"
+type Pnr
+    float up
+    float dn
+    int   t0
+    line  lu
+    line  ld
+    label bu
+    label bd
+    int   hit = 0    // side of the first line hit: 1 upper, -1 lower
+    float opp = na   // the low (or high) already made when that line was hit
+
+f_odds(array<float> odds) => odds.get(PNR_X.indexof(str.tonumber(pnrPct)))
+
+// 0 = not hit, 1 = upper only, -1 = lower only, 2 = both hit
+f_state(Anc a, Pnr p) =>
+    int st = 0
+    if not na(p) and a.active
+        u = a.hi >= p.up
+        d = a.lo <= p.dn
+        st := u and d ? 2 : u ? 1 : d ? -1 : 0
+    st
+
+// true once the extreme that was in place at the hit has been broken
+f_broke(Anc a, Pnr p) => na(p) ? false : p.hit == 1 ? a.lo < p.opp : p.hit == -1 ? a.hi > p.opp : false
+
+f_pnrTxt(string txt, int side, int st, bool broke, float odds, bool px, float lv) =>
+    w = side == 1 ? "LOW" : "HIGH"
+    o = w + " holds " + str.tostring(odds, "0") + "%"
+    string t = not pnrOdds ? "" : st == 2 ? "both sides hit, no read" : st == side ? (broke ? "HIT, " + w + " broke" : "HIT, " + o) : st == -side ? "other side hit first" : o
+    txt + (t == "" ? "" : "  " + t) + (px ? "  " + f_px(lv) : "")
+
+f_pnrNew(Anc a, bool on, color c, int op, int w, string sty, color tc, int ts, bool b, bool i, string v, string h) =>
+    d = adr * str.tonumber(pnrPct) / 100.0
+    up = a.o + d
+    dn = a.o - d
+    line lu = not on ? na : line.new(time, up, time, up, xloc = xloc.bar_time, color = color.new(c, op), width = w, style = f_ls(sty))
+    line ld = not on ? na : line.new(time, dn, time, dn, xloc = xloc.bar_time, color = color.new(c, op), width = w, style = f_ls(sty))
+    label bu = not on ? na : label.new(time, up, "", xloc = xloc.bar_time, style = f_lbStyle(v == "Outside" ? "Top" : v, h), color = color(na), textcolor = tc, size = ts, text_formatting = f_fmt(b, i))
+    label bd = not on ? na : label.new(time, dn, "", xloc = xloc.bar_time, style = f_lbStyle(v == "Outside" ? "Bottom" : v, h), color = color(na), textcolor = tc, size = ts, text_formatting = f_fmt(b, i))
+    Pnr.new(up, dn, time, lu, ld, bu, bd)
+
+// Walk with price until 17:00.
+f_pnrWalk(Anc a, Pnr p, string txt, float odds, bool px, string h) =>
+    if not na(p) and a.active
+        st = f_state(a, p)
+        if p.hit == 0 and (st == 1 or st == -1)
+            p.hit := st
+            p.opp := st == 1 ? a.lo : a.hi
+        if not na(p.lu)
+            br = f_broke(a, p)
+            lx = h == "Left" ? p.t0 : h == "Center" ? int((p.t0 + time) / 2) : time
+            if time < a.endT
+                p.lu.set_x2(time)
+                p.ld.set_x2(time)
+                p.bu.set_x(lx)
+                p.bd.set_x(lx)
+            p.bu.set_text(f_pnrTxt(txt, 1, st, br, odds, px, p.up))
+            p.bd.set_text(f_pnrTxt(txt, -1, st, br, odds, px, p.dn))
+
+f_pnrTrim(array<Pnr> arr) =>
+    while arr.size() > pnrPast + 1
+        old = arr.shift()
+        old.lu.delete()
+        old.ld.delete()
+        old.bu.delete()
+        old.bd.delete()
+
+var Pnr[] n18 = array.new<Pnr>()
+var Pnr[] n00 = array.new<Pnr>()
+var Pnr p18 = na
+var Pnr p00 = na
+if fire18
+    p18 := na
+    if isNQ and not na(adr)
+        p18 := f_pnrNew(a18, n1On, n1Col, n1Op, n1W, n1St, n1TCol, n1TSz, n1B, n1I, n1V, n1H)
+        n18.push(p18)
+        f_pnrTrim(n18)
+if fire00
+    p00 := na
+    if isNQ and not na(adr)
+        p00 := f_pnrNew(a00, n2On, n2Col, n2Op, n2W, n2St, n2TCol, n2TSz, n2B, n2I, n2V, n2H)
+        n00.push(p00)
+        f_pnrTrim(n00)
+f_pnrWalk(a18, p18, n1Txt, f_odds(PNR_18), n1Px, n1H)
+f_pnrWalk(a00, p00, n2Txt, f_odds(PNR_00), n2Px, n2H)
+
+f_hold(Anc a, Pnr p, float odds) =>
+    string r = "-"
+    if not isNQ
+        r := "NQ / MNQ only"
+    else if not na(p) and a.active
+        st = f_state(a, p)
+        w  = p.hit == 1 ? "LOW " : "HIGH "
+        r := st == 0 ? "No line hit yet" : st == 2 ? "Both sides hit, no read" : f_broke(a, p) ? w + f_px(p.opp) + " broke" : w + f_px(p.opp) + "  holds " + str.tostring(odds, "0") + "%"
+    r
+
+var table T = na
+f_cell(int c, int r, string s, color bg) =>
+    table.cell(T, c, r, s, text_color = tblTxt, text_size = tblSz, bgcolor = bg, text_halign = c == 0 ? text.align_left : text.align_center)
+f_row(int r, string a, string b, string c2) =>
+    f_cell(0, r, a, tblBg)
+    f_cell(1, r, b, tblBg)
+    f_cell(2, r, c2, tblBg)
+if tblOn and barstate.islast
+    if na(T)
+        T := table.new(f_pos(tblPos), 3, 15, bgcolor = tblBg, border_width = 1, border_color = tblHdr, frame_width = 1, frame_color = tblHdr)
+    f_cell(0, 0, "MMXM SPECIALIST", tblHdr)
+    f_cell(1, 0, "18:00", tblHdr)
+    f_cell(2, 0, "00:00", tblHdr)
+    f_row(1, "Open", a18.active ? f_px(a18.o) : "-", a00.active ? f_px(a00.o) : "-")
+    f_row(2, "Up from open", f_up(a18), f_up(a00))
+    f_row(3, "Down from open", f_dn(a18), f_dn(a00))
+    f_row(4, "Which came first", f_first(a18), f_first(a00))
+    f_row(5, "Smaller leg (Judas)", f_judas(a18), f_judas(a00))
+    f_row(6, "Judas share of range", f_share(a18), f_share(a00))
+    f_row(7, "Range vs ADR" + str.tostring(adrLen) + " (" + (na(adr) ? "n/a" : f_px(adr)) + ")", f_used(a18), f_used(a00))
+    f_cell(0, 8, "CALL", tblHdr)
+    table.cell(T, 1, 8, s18, text_color = tblTxt, text_size = tblSz, bgcolor = f_kcol(k18), text_formatting = text.format_bold)
+    table.cell(T, 2, 8, s00, text_color = tblTxt, text_size = tblSz, bgcolor = f_kcol(k00), text_formatting = text.format_bold)
+    f_row(9, "Point of no return (" + pnrPct + "% of ADR)", f_hold(a18, p18, f_odds(PNR_18)), f_hold(a00, p00, f_odds(PNR_00)))
+    f_cell(0, 10, "WHAT TO LOOK FOR", tblHdr)
+    f_cell(1, 10, "18:00", tblHdr)
+    f_cell(2, 10, "00:00", tblHdr)
+    f_row(11, "IF dip stays above this, then back over open -> BULLISH", f_lim(a18, -jMax), f_lim(a00, -jMax))
+    f_row(12, "IF pop stays below this, then back under open -> BEARISH", f_lim(a18, jMax), f_lim(a00, jMax))
+    f_row(13, "IF price trades below this -> NOT a Judas down", f_lim(a18, -wMax), f_lim(a00, -wMax))
+    f_row(14, "IF price trades above this -> NOT a Judas up", f_lim(a18, wMax), f_lim(a00, wMax))
+
+// ---------- Data Window values (not drawn on the chart)
+plot(a18.active ? a18.hi - a18.o : na, "18:00 Up",   display = display.data_window)
+plot(a18.active ? a18.o - a18.lo : na, "18:00 Down", display = display.data_window)
+plot(a00.active ? a00.hi - a00.o : na, "00:00 Up",   display = display.data_window)
+plot(a00.active ? a00.o - a00.lo : na, "00:00 Down", display = display.data_window)
+plot(k18, "18:00 Call (1 bull, -1 bear, 2 mixed, 0 wait)", display = display.data_window)
+plot(k00, "00:00 Call (1 bull, -1 bear, 2 mixed, 0 wait)", display = display.data_window)
+plot(adr, "ADR", display = display.data_window)
+plot(na(p18) ? na : p18.up, "18:00 No return up",   display = display.data_window)
+plot(na(p18) ? na : p18.dn, "18:00 No return down", display = display.data_window)
+plot(na(p00) ? na : p00.up, "00:00 No return up",   display = display.data_window)
+plot(na(p00) ? na : p00.dn, "00:00 No return down", display = display.data_window)
+plot(f_state(a18, p18), "18:00 No return hit (1 up, -1 down, 2 both, 0 none)", display = display.data_window)
+plot(f_state(a00, p00), "00:00 No return hit (1 up, -1 down, 2 both, 0 none)", display = display.data_window)
+plot(f_broke(a18, p18) ? 1 : 0, "18:00 low / high broke after the hit (1 = yes)", display = display.data_window)
+plot(f_broke(a00, p00) ? 1 : 0, "00:00 low / high broke after the hit (1 = yes)", display = display.data_window)
