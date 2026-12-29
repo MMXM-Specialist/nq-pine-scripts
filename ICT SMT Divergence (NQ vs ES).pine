@@ -445,6 +445,7 @@ type CycMark
     float p
     bool  rolled = false
     bool  live   = true
+    line  bg     = na   // the red stripe behind a stack
 
 var array<CycMark> m90  = array.new<CycMark>()
 var array<CycMark> m25  = array.new<CycMark>()
@@ -456,12 +457,17 @@ f_new(Side c, Side p, bool bear, bool stack, color col, string txt) =>
     line ln = line.new(c.rb, y0, c.hb, y, color = op(col, cycOpac), width = stack ? cycW + stackBump : cycW, style = cycSt, xloc = xloc.bar_index)
     label lb = label.new(f_xAnchor(cycHAl, c.rb, c.hb), f_yAnchor(cycVAl, y, bear), txt, xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(cycColMat ? col : cycCol, cycTOpac), textalign = f_halign(cycHAl), size = stack ? cycStkSzV : cycSz, text_font_family = f_font(cycFont))
     label pl = cycPrcLbl ? label.new(c.hb + lblOffBars, y, str.tostring(y, format.mintick), xloc = xloc.bar_index, style = label.style_none, color = color(na), textcolor = op(col, cycOpac), textalign = text.align_left, size = cycSz, text_font_family = f_font(cycFont)) : label(na)
-    CycMark.new(ln, lb, pl, bear, stack, bar_index, c.rb, c.r, p.r, c.hb, c.h, p.h)
+    CycMark m = CycMark.new(ln, lb, pl, bear, stack, bar_index, c.rb, c.r, p.r, c.hb, c.h, p.h)
+    // a drawn stripe, not bgcolor(): a background color on a past candle can never be taken off again
+    if stack and stackBg
+        m.bg := line.new(bar_index, low, bar_index, high, xloc = xloc.bar_index, extend = extend.both, color = color.new(cStack, 88), width = 6)
+    m
 
 f_kill(CycMark m) =>
     line.delete(m.ln)
     label.delete(m.lb)
     label.delete(m.pl)
+    line.delete(m.bg)
 
 // walk every live SMT to the real swing point; remove it if the other symbol takes its level too.
 // returns the bar a bearish / bullish SMT was born on when one was removed on this bar
@@ -549,6 +555,8 @@ f_unstack(bool bear, int born90) =>
             CycMark m = array.get(mStk, i)
             if m.bear == bear and m.born >= born90
                 m.stack := false
+                line.delete(m.bg)
+                m.bg := na
                 line.set_color(m.ln, op(c225Col, cycOpac))
                 line.set_width(m.ln, cycW)
                 label.set_text(m.lb, bear ? "SMT 22.5m ↓" : "SMT 22.5m ↑")
@@ -614,8 +622,6 @@ if new25Bull
 f_keep(m90, keep90)
 f_keep(m25, keep25)
 f_keep(mStk, keepStk)
-
-bgcolor(stackBg ? (stackBear ? color.new(cStack, 88) : stackBull ? color.new(cStack, 88) : na) : na)
 
 if stackBear
     alert(f_alert("ICT SMT STACK ↓ HIGH PROBABILITY — 90m external + 22.5m internal both bearish — " + syminfo.ticker + " vs " + pairSym + " — " + str.tostring(close, format.mintick)), alert.freq_once_per_bar_close)
